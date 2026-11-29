@@ -1,0 +1,25 @@
+@baseUrl = http://localhost:5050/api
+@accessToken = paste-admin-access-token-here
+@packageId = paste-package-guid-here
+
+### Upload a package cover image (replace the file path with a local JPG/PNG/WebP).
+POST {{baseUrl}}/admin/uploads/images
+Authorization: Bearer {{accessToken}}
+Content-Type: multipart/form-data; boundary=ChavelerImageBoundary
+
+--ChavelerImageBoundary
+Content-Disposition: form-data; name="folder"
+
+packages
+--ChavelerImageBoundary
+Content-Disposition: form-data; name="file"; filename="cover.jpg"
+Content-Type: image/jpeg
+
+< C:\path\to\cover.jpg
+--ChavelerImageBoundary--
+
+### Upload a destination image by changing the folder field to destinations.
+
+### Delete a package with no existing bookings.
+DELETE {{baseUrl}}/admin/packages/{{packageId}}
+Authorization: Bearer {{accessToken}}

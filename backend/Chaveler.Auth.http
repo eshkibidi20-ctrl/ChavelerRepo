@@ -1,0 +1,80 @@
+@baseUrl = http://localhost:5050/api
+@email = traveler@example.com
+@password = ChangeThisToAStrongPassword123!
+@accessToken = paste-access-token-here
+
+### Register a customer account; a code is sent to the provided email.
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Sample Traveler",
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Confirm the account using the code received by email.
+POST {{baseUrl}}/auth/confirm-email
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "code": "000000"
+}
+
+### Resend a confirmation code (limited per IP and account).
+POST {{baseUrl}}/auth/resend-confirmation
+Content-Type: application/json
+
+{
+  "email": "{{email}}"
+}
+
+### Request a password reset; the response does not reveal account existence.
+POST {{baseUrl}}/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "{{email}}"
+}
+
+### Complete password reset using the token from the email link.
+POST {{baseUrl}}/auth/reset-password
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "token": "paste-reset-token-here",
+  "newPassword": "NewStrongPassword123!"
+}
+
+### Invalid or expired reset links are rejected.
+POST {{baseUrl}}/auth/reset-password
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "token": "invalid-token",
+  "newPassword": "NewStrongPassword123!"
+}
+
+### Sign in with email and password.
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Sign in with a Google Identity credential.
+POST {{baseUrl}}/auth/google
+Content-Type: application/json
+
+{
+  "credential": "paste-google-id-token-here"
+}
+
+### Return the current account and its roles.
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{accessToken}}

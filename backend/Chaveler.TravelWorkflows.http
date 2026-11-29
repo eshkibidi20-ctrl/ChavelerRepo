@@ -1,0 +1,65 @@
+@baseUrl = http://localhost:5050/api
+@accessToken = paste-customer-or-admin-token-here
+@adminToken = paste-admin-token-here
+@referenceCode = CHV-261128-ABCD
+@bookingId = paste-booking-guid-here
+@packageSlug = el-nido-island-escape
+
+### Check remaining spaces and booking cutoff for a departure date.
+GET {{baseUrl}}/packages/{{packageSlug}}/availability?date=2026-12-10
+
+### Submit an offline payment receipt (replace the local file path).
+POST {{baseUrl}}/bookings/{{referenceCode}}/payment-proof
+Authorization: Bearer {{accessToken}}
+Content-Type: multipart/form-data; boundary=ChavelerProofBoundary
+
+--ChavelerProofBoundary
+Content-Disposition: form-data; name="transactionReference"
+
+GCASH-2026-123456
+--ChavelerProofBoundary
+Content-Disposition: form-data; name="file"; filename="receipt.jpg"
+Content-Type: image/jpeg
+
+< C:\path\to\receipt.jpg
+--ChavelerProofBoundary--
+
+### Request a cancellation or a date change with the reason and preferred date.
+POST {{baseUrl}}/bookings/{{referenceCode}}/cancel
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "requestType": "Date Change",
+  "reason": "Please move the trip to 2026-12-18 due to a schedule conflict."
+}
+
+### Get a complete admin booking record and traveler manifest.
+GET {{baseUrl}}/admin/bookings/{{bookingId}}
+Authorization: Bearer {{adminToken}}
+
+### Load private payment proof for the selected booking.
+GET {{baseUrl}}/admin/bookings/{{bookingId}}/payment-proof
+Authorization: Bearer {{adminToken}}
+
+### Verify the receipt and confirm the booking.
+POST {{baseUrl}}/admin/bookings/{{bookingId}}/verify-payment
+Authorization: Bearer {{adminToken}}
+
+### Reject the receipt and request a replacement upload.
+POST {{baseUrl}}/admin/bookings/{{bookingId}}/reject-payment
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "reason": "Receipt is not legible. Please upload a clearer image."
+}
+
+### Save internal coordinator notes.
+PUT {{baseUrl}}/admin/bookings/{{bookingId}}/notes
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "notes": "Payment verified against the bank statement."
+}

@@ -19,5 +19,11 @@ dist-ssr
 *.ntvs*
 *.njsproj
 *.sln
+!backend/Chaveler.sln
 *.sw?
 .env
+backend/**/bin/
+backend/**/obj/
+backend/**/*.db
+backend/**/*.db-shm
+backend/**/*.db-wal
