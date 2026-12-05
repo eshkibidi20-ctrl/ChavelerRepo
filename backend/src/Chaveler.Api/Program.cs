@@ -63,7 +63,12 @@ builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
     options.TokenLifespan = TimeSpan.FromHours(1));
 builder.Services.Configure<FormOptions>(options =>
     options.MultipartBodyLengthLimit = 10 * 1024 * 1024 + 128 * 1024);
-builder.Services.AddScoped<IConfirmationEmailSender, SmtpConfirmationEmailSender>();
+builder.Services.AddHttpClient<BrevoConfirmationEmailSender>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
+builder.Services.AddScoped<SmtpConfirmationEmailSender>();
+builder.Services.AddScoped<IConfirmationEmailSender, CompositeConfirmationEmailSender>();
 builder.Services.AddHttpContextAccessor();
 var storagePaths = new StoragePaths(builder.Environment, builder.Configuration);
 builder.Services.AddSingleton(storagePaths);
