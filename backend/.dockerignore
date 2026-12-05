@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+*.user
+*.suo
+src/Chaveler.Api/App_Data/
+src/Chaveler.Api/wwwroot/uploads/

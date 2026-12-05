@@ -74,113 +74,114 @@ public sealed record CreateBookingCommand(
 public sealed class CreateBookingHandler(IApplicationDbContext db, IReferenceCodeGenerator referenceCodes)
     : IRequestHandler<CreateBookingCommand, BookingConfirmationDto>
 {
-    public async Task<BookingConfirmationDto> Handle(CreateBookingCommand request, CancellationToken ct)
-    {
-        var ids = request.Items.Select(item => item.Package.Id).Distinct().ToList();
-        var packages = await db.TourPackages.Where(p => ids.Contains(p.Id) && p.Status == PackageStatus.Published)
-            .ToDictionaryAsync(p => p.Id, ct);
-        if (packages.Count != ids.Count)
-            throw new DomainException("One or more selected packages are unavailable.");
-
-        foreach (var requestedItem in request.Items)
+    public Task<BookingConfirmationDto> Handle(CreateBookingCommand request, CancellationToken ct) =>
+        db.ExecuteSerializableAsync(async token =>
         {
-            var package = packages[requestedItem.Package.Id];
-            var requestedPax = requestedItem.Adults + requestedItem.Children;
-            if (requestedPax < package.MinPax)
-                throw new DomainException($"{package.Title} requires at least {package.MinPax} travelers.");
-            var earliestDate = DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(package.CutoffDaysBeforeTravel));
-            if (requestedItem.TravelDate < earliestDate)
-                throw new DomainException($"{package.Title} must be booked at least {package.CutoffDaysBeforeTravel} days before travel.");
-            var alreadyReserved = await db.BookingItems
-                .Where(item => item.TourPackageId == package.Id && item.TravelDate == requestedItem.TravelDate
-                    && item.Booking.Status != BookingStatus.Cancelled)
-                .SumAsync(item => item.Adults + item.Children, ct);
-            if (alreadyReserved + requestedPax > package.MaxSlotsPerDate)
-                throw new DomainException($"Only {Math.Max(0, package.MaxSlotsPerDate - alreadyReserved)} spaces remain for {requestedItem.TravelDate:yyyy-MM-dd}.");
-        }
+            var ids = request.Items.Select(item => item.Package.Id).Distinct().ToList();
+            var packages = await db.TourPackages.Where(p => ids.Contains(p.Id) && p.Status == PackageStatus.Published)
+                .ToDictionaryAsync(p => p.Id, token);
+            if (packages.Count != ids.Count)
+                throw new DomainException("One or more selected packages are unavailable.");
 
-        var paymentMethod = request.PaymentMethod.Trim().ToLowerInvariant() switch
-        {
-            "gcash" => PaymentMethod.GCash,
-            "maya" => PaymentMethod.Maya,
-            "bdo / bpi bank transfer" or "bank transfer" => PaymentMethod.BankTransfer,
-            "credit / debit card" or "credit/debit card" or "credit card" => PaymentMethod.CreditDebitCard,
-            _ => throw new DomainException("The selected payment method is not supported.")
-        };
-
-        var booking = new Booking
-        {
-            LeadTravelerName = request.LeadTraveler.Name.Trim(),
-            LeadTravelerEmail = request.LeadTraveler.Email.Trim().ToLowerInvariant(),
-            LeadTravelerPhone = request.LeadTraveler.Phone.Trim(),
-            SpecialRequests = request.SpecialRequests?.Trim(),
-            PaymentMethod = paymentMethod,
-            PromoCode = request.PromoCode?.Trim(),
-            TravelerManifest = request.TravelerManifest?.Select(guest => new TravelerManifestEntry
+            foreach (var requestedItem in request.Items)
             {
-                Name = guest.Name.Trim(),
-                Age = guest.Age
-            }).ToList() ?? [],
-            Status = BookingStatus.PendingPayment
-        };
-        foreach (var requestedItem in request.Items)
-        {
-            var package = packages[requestedItem.Package.Id];
-            var adultPrice = package.PromoPrice;
-            var childPrice = Math.Round(adultPrice * 0.5m);
-            booking.Items.Add(new BookingItem
-            {
-                TourPackageId = package.Id,
-                PackageTitle = package.Title,
-                Destination = Mapping.AdminDestination(package.Destination),
-                TravelDate = requestedItem.TravelDate,
-                Adults = requestedItem.Adults,
-                Children = requestedItem.Children,
-                AdultUnitPrice = adultPrice,
-                ChildUnitPrice = childPrice
-            });
-        }
-
-        booking.Subtotal = booking.Items.Sum(item => item.Adults * item.AdultUnitPrice + item.Children * item.ChildUnitPrice);
-        booking.Discount = booking.PromoCode?.ToUpperInvariant() switch
-        {
-            "CHAVELER5" => Math.Round(booking.Subtotal * 0.05m, 2),
-            "FIRSTTRIP" when booking.Subtotal >= 8000m => 1000m,
-            _ => 0m
-        };
-        booking.TotalAmount = Math.Max(0m, booking.Subtotal - booking.Discount);
-        var depositSelected = string.Equals(request.PaymentPlan, "Reservation Deposit", StringComparison.OrdinalIgnoreCase);
-        if (depositSelected && packages.Values.Any(package => !package.AllowDepositOption))
-            throw new DomainException("A selected package does not allow deposit payments.");
-        if (!depositSelected && !string.Equals(request.PaymentPlan, "Full Payment", StringComparison.OrdinalIgnoreCase))
-            throw new DomainException("Select Full Payment or Reservation Deposit.");
-        booking.IsDepositPayment = depositSelected;
-        var depositBeforeDiscount = booking.Items.Sum(item =>
-            (item.Adults * item.AdultUnitPrice + item.Children * item.ChildUnitPrice)
-            * packages[item.TourPackageId].DepositPercent / 100m);
-        var allocatedDiscount = booking.Subtotal == 0 ? 0
-            : booking.Discount * depositBeforeDiscount / booking.Subtotal;
-        booking.AmountDueNow = depositSelected
-            ? Math.Round(Math.Max(0, depositBeforeDiscount - allocatedDiscount), 2)
-            : booking.TotalAmount;
-        booking.RemainingBalance = booking.TotalAmount - booking.AmountDueNow;
-        var now = DateTime.UtcNow;
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            var code = referenceCodes.Generate(now);
-            if (!await db.Bookings.AnyAsync(b => b.ReferenceCode == code, ct))
-            {
-                booking.ReferenceCode = code;
-                break;
+                var package = packages[requestedItem.Package.Id];
+                var requestedPax = requestedItem.Adults + requestedItem.Children;
+                if (requestedPax < package.MinPax)
+                    throw new DomainException($"{package.Title} requires at least {package.MinPax} travelers.");
+                var earliestDate = DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(package.CutoffDaysBeforeTravel));
+                if (requestedItem.TravelDate < earliestDate)
+                    throw new DomainException($"{package.Title} must be booked at least {package.CutoffDaysBeforeTravel} days before travel.");
+                var alreadyReserved = await db.BookingItems
+                    .Where(item => item.TourPackageId == package.Id && item.TravelDate == requestedItem.TravelDate
+                        && item.Booking.Status != BookingStatus.Cancelled)
+                    .SumAsync(item => item.Adults + item.Children, token);
+                if (alreadyReserved + requestedPax > package.MaxSlotsPerDate)
+                    throw new DomainException($"Only {Math.Max(0, package.MaxSlotsPerDate - alreadyReserved)} spaces remain for {requestedItem.TravelDate:yyyy-MM-dd}.");
             }
-        }
-        if (string.IsNullOrEmpty(booking.ReferenceCode))
-            throw new ConflictException("Unable to allocate a unique booking reference. Please retry.");
-        await db.Bookings.AddAsync(booking, ct);
-        await db.SaveChangesAsync(ct);
-        return new BookingConfirmationDto(booking.ReferenceCode, booking.CreatedAt, DisplayNames.For(booking.Status),
-            booking.TotalAmount, booking.AmountDueNow, booking.RemainingBalance);
-    }
+
+            var paymentMethod = request.PaymentMethod.Trim().ToLowerInvariant() switch
+            {
+                "gcash" => PaymentMethod.GCash,
+                "maya" => PaymentMethod.Maya,
+                "bdo / bpi bank transfer" or "bank transfer" => PaymentMethod.BankTransfer,
+                "credit / debit card" or "credit/debit card" or "credit card" => PaymentMethod.CreditDebitCard,
+                _ => throw new DomainException("The selected payment method is not supported.")
+            };
+
+            var booking = new Booking
+            {
+                LeadTravelerName = request.LeadTraveler.Name.Trim(),
+                LeadTravelerEmail = request.LeadTraveler.Email.Trim().ToLowerInvariant(),
+                LeadTravelerPhone = request.LeadTraveler.Phone.Trim(),
+                SpecialRequests = request.SpecialRequests?.Trim(),
+                PaymentMethod = paymentMethod,
+                PromoCode = request.PromoCode?.Trim(),
+                TravelerManifest = request.TravelerManifest?.Select(guest => new TravelerManifestEntry
+                {
+                    Name = guest.Name.Trim(),
+                    Age = guest.Age
+                }).ToList() ?? [],
+                Status = BookingStatus.PendingPayment
+            };
+            foreach (var requestedItem in request.Items)
+            {
+                var package = packages[requestedItem.Package.Id];
+                var adultPrice = package.PromoPrice;
+                var childPrice = Math.Round(adultPrice * 0.5m);
+                booking.Items.Add(new BookingItem
+                {
+                    TourPackageId = package.Id,
+                    PackageTitle = package.Title,
+                    Destination = Mapping.AdminDestination(package.Destination),
+                    TravelDate = requestedItem.TravelDate,
+                    Adults = requestedItem.Adults,
+                    Children = requestedItem.Children,
+                    AdultUnitPrice = adultPrice,
+                    ChildUnitPrice = childPrice
+                });
+            }
+
+            booking.Subtotal = booking.Items.Sum(item => item.Adults * item.AdultUnitPrice + item.Children * item.ChildUnitPrice);
+            booking.Discount = booking.PromoCode?.ToUpperInvariant() switch
+            {
+                "CHAVELER5" => Math.Round(booking.Subtotal * 0.05m, 2),
+                "FIRSTTRIP" when booking.Subtotal >= 8000m => 1000m,
+                _ => 0m
+            };
+            booking.TotalAmount = Math.Max(0m, booking.Subtotal - booking.Discount);
+            var depositSelected = string.Equals(request.PaymentPlan, "Reservation Deposit", StringComparison.OrdinalIgnoreCase);
+            if (depositSelected && packages.Values.Any(package => !package.AllowDepositOption))
+                throw new DomainException("A selected package does not allow deposit payments.");
+            if (!depositSelected && !string.Equals(request.PaymentPlan, "Full Payment", StringComparison.OrdinalIgnoreCase))
+                throw new DomainException("Select Full Payment or Reservation Deposit.");
+            booking.IsDepositPayment = depositSelected;
+            var depositBeforeDiscount = booking.Items.Sum(item =>
+                (item.Adults * item.AdultUnitPrice + item.Children * item.ChildUnitPrice)
+                * packages[item.TourPackageId].DepositPercent / 100m);
+            var allocatedDiscount = booking.Subtotal == 0 ? 0
+                : booking.Discount * depositBeforeDiscount / booking.Subtotal;
+            booking.AmountDueNow = depositSelected
+                ? Math.Round(Math.Max(0, depositBeforeDiscount - allocatedDiscount), 2)
+                : booking.TotalAmount;
+            booking.RemainingBalance = booking.TotalAmount - booking.AmountDueNow;
+            var now = DateTime.UtcNow;
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                var code = referenceCodes.Generate(now);
+                if (!await db.Bookings.AnyAsync(b => b.ReferenceCode == code, token))
+                {
+                    booking.ReferenceCode = code;
+                    break;
+                }
+            }
+            if (string.IsNullOrEmpty(booking.ReferenceCode))
+                throw new ConflictException("Unable to allocate a unique booking reference. Please retry.");
+            await db.Bookings.AddAsync(booking, token);
+            await db.SaveChangesAsync(token);
+            return new BookingConfirmationDto(booking.ReferenceCode, booking.CreatedAt, DisplayNames.For(booking.Status),
+                booking.TotalAmount, booking.AmountDueNow, booking.RemainingBalance);
+        }, ct);
 }
 
 public sealed record LookupBookingQuery(string Email, string ReferenceCode) : IRequest<BookingDetailsDto>;
@@ -806,4 +807,118 @@ public sealed class RemoveAdminUserHandler(IApplicationDbContext db) : IRequestH
         db.AdminUsers.Remove(user);
         await db.SaveChangesAsync(ct);
     }
+}
+
+public sealed record HitPayBookingCheckoutTarget(
+    string ReferenceCode,
+    string HitPayReferenceNumber,
+    decimal AmountToCharge,
+    string LeadTravelerName,
+    string LeadTravelerEmail,
+    string SummaryTitle,
+    bool IsBalancePayment);
+
+public sealed record GetBookingForHitPayCheckoutQuery(string Email, string ReferenceCode)
+    : IRequest<HitPayBookingCheckoutTarget>;
+
+public sealed class GetBookingForHitPayCheckoutHandler(IApplicationDbContext db)
+    : IRequestHandler<GetBookingForHitPayCheckoutQuery, HitPayBookingCheckoutTarget>
+{
+    public async Task<HitPayBookingCheckoutTarget> Handle(GetBookingForHitPayCheckoutQuery request, CancellationToken ct)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+        var booking = await db.Bookings.AsNoTracking()
+            .Include(b => b.Items)
+            .FirstOrDefaultAsync(b => b.ReferenceCode == request.ReferenceCode && b.LeadTravelerEmail == email, ct)
+            ?? throw new NotFoundException("Booking was not found.");
+
+        var firstTitle = booking.Items.FirstOrDefault()?.PackageTitle ?? "Chaveler Trip";
+        if (booking.Status is BookingStatus.PendingPayment or BookingStatus.PaymentSubmitted)
+        {
+            if (booking.AmountDueNow <= 0)
+                throw new ConflictException("This booking does not have a balance due.");
+            return new HitPayBookingCheckoutTarget(
+                booking.ReferenceCode,
+                booking.ReferenceCode,
+                booking.AmountDueNow,
+                booking.LeadTravelerName,
+                booking.LeadTravelerEmail,
+                firstTitle,
+                IsBalancePayment: false);
+        }
+
+        if (booking.Status == BookingStatus.Confirmed && booking.RemainingBalance > 0)
+        {
+            return new HitPayBookingCheckoutTarget(
+                booking.ReferenceCode,
+                $"{booking.ReferenceCode}-BAL",
+                booking.RemainingBalance,
+                booking.LeadTravelerName,
+                booking.LeadTravelerEmail,
+                $"{firstTitle} (Remaining balance)",
+                IsBalancePayment: true);
+        }
+
+        throw new ConflictException("This booking is not eligible for online payment.");
+    }
+}
+
+public sealed record CompleteHitPayPaymentCommand(
+    string ReferenceNumber,
+    string PaymentReference,
+    decimal PaidAmount,
+    string Currency) : IRequest<bool>;
+
+public sealed class CompleteHitPayPaymentHandler(IApplicationDbContext db)
+    : IRequestHandler<CompleteHitPayPaymentCommand, bool>
+{
+    public Task<bool> Handle(CompleteHitPayPaymentCommand request, CancellationToken ct) =>
+        db.ExecuteSerializableAsync(async token =>
+        {
+            var rawRef = request.ReferenceNumber.Trim();
+            var isBalancePayment = rawRef.EndsWith("-BAL", StringComparison.OrdinalIgnoreCase);
+            var bookingRef = isBalancePayment ? rawRef[..^4] : rawRef;
+
+            var booking = await db.Bookings
+                .Include(b => b.Items)
+                .FirstOrDefaultAsync(b => b.ReferenceCode == bookingRef, token);
+            if (booking is null)
+                return false;
+
+            if (booking.Status is BookingStatus.Cancelled or BookingStatus.Completed)
+                return true;
+
+            if (isBalancePayment && booking.Status == BookingStatus.Confirmed)
+            {
+                if (booking.RemainingBalance <= 0)
+                    return true;
+                if (Math.Abs(request.PaidAmount - booking.RemainingBalance) > 0.01m)
+                    throw new DomainException("Paid amount does not match the remaining booking balance.");
+
+                booking.PaidAmount = booking.TotalAmount;
+                booking.RemainingBalance = 0m;
+                booking.TransactionReference = request.PaymentReference;
+                booking.UpdatedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync(token);
+                return true;
+            }
+
+            if (booking.Status == BookingStatus.Confirmed)
+                return true;
+
+            if (booking.Status is not (BookingStatus.PendingPayment or BookingStatus.PaymentSubmitted or BookingStatus.NeedsReview))
+                return true;
+
+            if (Math.Abs(request.PaidAmount - booking.AmountDueNow) > 0.01m)
+                throw new DomainException("Paid amount does not match the booking amount due.");
+
+            booking.PaidAmount = booking.AmountDueNow;
+            booking.RemainingBalance = Math.Max(0m, booking.TotalAmount - booking.PaidAmount);
+            booking.Status = BookingStatus.Confirmed;
+            booking.VoucherCode ??= $"VCH-{Guid.NewGuid():N}"[..10].ToUpperInvariant();
+            booking.TransactionReference = request.PaymentReference;
+            booking.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(token);
+            return true;
+        }, ct);
 }

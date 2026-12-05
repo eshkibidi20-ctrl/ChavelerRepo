@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   CalendarDays,
   Check,
@@ -24,6 +24,7 @@ import {
   toggleAdminPackageStatus,
   updateAdminPackage,
 } from '@/services/adminService';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import type { AdminPackage, AdminPackageStatus, AdminPackageWrite } from '@/admin/types';
 import AdminStatusBadge from '@/components/ui/AdminStatusBadge';
 import ImageUploadField from '@/components/admin/ImageUploadField';
@@ -56,7 +57,13 @@ export default function AdminPackages() {
   const [imageUrl, setImageUrl] = useState('');
   const [saving, setSaving] = useState(false);
   const [busyPackageId, setBusyPackageId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pricingSectionOpen, setPricingSectionOpen] = useState(true);
+  const [itinerarySectionOpen, setItinerarySectionOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  useDialogA11y(modalOpen, () => !saving && setModalOpen(false), modalRef);
 
   const notify = (message: string, isError = false) => setToast({ message, isError });
 
@@ -126,6 +133,9 @@ export default function AdminPackages() {
     setEditing(null);
     setItineraryDrafts([{ title: '', description: '' }]);
     setImageUrl('');
+    setFormError(null);
+    setPricingSectionOpen(true);
+    setItinerarySectionOpen(false);
     setModalOpen(true);
   };
 
@@ -139,6 +149,9 @@ export default function AdminPackages() {
         }));
     setItineraryDrafts(itinerary.length > 0 ? itinerary : [{ title: '', description: '' }]);
     setImageUrl(pkg.imageUrl ?? '');
+    setFormError(null);
+    setPricingSectionOpen(true);
+    setItinerarySectionOpen(false);
     setModalOpen(true);
   };
 
@@ -174,12 +187,14 @@ export default function AdminPackages() {
 
   const handleSavePackage = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setFormError(null);
     const form = new FormData(e.currentTarget);
     const price = Math.max(0, Number(form.get('price') ?? 0));
     const originalPrice = Number(form.get('originalPrice')
       ?? editing?.originalPrice ?? editing?.price ?? price);
     if (originalPrice < price) {
-      notify('Regular price must be greater than or equal to the promotional price.', true);
+      setPricingSectionOpen(true);
+      setFormError('Regular price must be greater than or equal to the promotional price.');
       return;
     }
     const payload: AdminPackageWrite = {
@@ -229,7 +244,7 @@ export default function AdminPackages() {
       }
       setModalOpen(false);
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Could not save package.', true);
+      setFormError(error instanceof Error ? error.message : 'Could not save package.');
     } finally {
       setSaving(false);
     }
@@ -263,7 +278,7 @@ export default function AdminPackages() {
 
       {/* Summary Stats */}
       <div className="mt-7 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-teal/10 text-teal">
               <Package size={18} />
@@ -278,7 +293,7 @@ export default function AdminPackages() {
           <div className="mt-0.5 text-xs font-medium text-slate-400">Published packages</div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-600">
               <Pencil size={18} />
@@ -314,7 +329,7 @@ export default function AdminPackages() {
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="mt-6 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs">
+      <div className="mt-6 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <div className="flex flex-1 items-center gap-2 rounded-xl bg-slate-50 px-3.5 ring-1 ring-slate-200/70 transition focus-within:bg-white focus-within:ring-2 focus-within:ring-teal">
             <Search size={16} className="shrink-0 text-slate-400" />
@@ -344,7 +359,7 @@ export default function AdminPackages() {
                 onClick={() => setCategory(cat)}
                 className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   category === cat
-                    ? 'bg-navy text-white shadow-xs'
+                    ? 'bg-navy text-white shadow-sm'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-navy'
                 }`}
               >
@@ -410,7 +425,7 @@ export default function AdminPackages() {
             return (
               <article
                 key={item.id}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition duration-200 hover:-translate-y-1 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-200/60"
+                className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-200/60"
               >
                 {/* Cover image, with the original gradient treatment as the fallback. */}
                 <div
@@ -441,12 +456,12 @@ export default function AdminPackages() {
                     type="button"
                     onClick={() => toggleStatus(item)}
                     disabled={busyPackageId === item.id}
-                    className="absolute right-3.5 top-3.5 rounded-xl bg-white/90 px-2.5 py-1.5 text-[11px] font-bold text-navy shadow-xs backdrop-blur-xs transition hover:bg-white hover:text-teal"
+                    className="absolute right-3.5 top-3.5 rounded-xl bg-white/90 px-2.5 py-1.5 text-[11px] font-bold text-navy shadow-sm backdrop-blur-sm transition hover:bg-white hover:text-teal"
                   >
                     {item.status === 'Published' ? 'Unpublish' : 'Publish'}
                   </button>
 
-                  <div className="absolute bottom-3.5 left-4 flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-navy shadow-2xs backdrop-blur-xs">
+                  <div className="absolute bottom-3.5 left-4 flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-navy shadow-sm backdrop-blur-sm">
                     <Star size={11} className="text-coral" fill="currentColor" />
                     <span>{item.bookings >= 30 ? 'Top seller' : 'Featured catalog item'}</span>
                   </div>
@@ -569,10 +584,11 @@ export default function AdminPackages() {
       {/* Create / Edit Package Modal */}
       {modalOpen && (
         <div
-          onClick={() => setModalOpen(false)}
-          className="overlay-reveal fixed inset-0 z-50 flex items-end justify-center bg-navy/45 p-0 backdrop-blur-xs sm:items-center sm:p-5"
+          onClick={() => !saving && setModalOpen(false)}
+          className="overlay-reveal fixed inset-0 z-50 flex items-end justify-center bg-navy/45 p-0 backdrop-blur-sm sm:items-center sm:p-5"
         >
           <div
+            ref={modalRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="package-modal-title"
@@ -689,7 +705,11 @@ export default function AdminPackages() {
                 </div>
               </details>
 
-              <details className="rounded-2xl border border-slate-200 p-4">
+              <details
+                open={pricingSectionOpen}
+                onToggle={(e) => setPricingSectionOpen(e.currentTarget.open)}
+                className="rounded-2xl border border-slate-200 p-4"
+              >
                 <summary className="cursor-pointer font-display text-sm font-bold text-navy">
                   Pricing &amp; Capacity
                 </summary>
@@ -746,7 +766,11 @@ export default function AdminPackages() {
                 </div>
               </details>
 
-              <details className="rounded-2xl border border-slate-200 p-4">
+              <details
+                open={itinerarySectionOpen}
+                onToggle={(e) => setItinerarySectionOpen(e.currentTarget.open)}
+                className="rounded-2xl border border-slate-200 p-4"
+              >
                 <summary className="cursor-pointer font-display text-sm font-bold text-navy">
                   Itinerary &amp; Policies
                 </summary>
@@ -829,6 +853,12 @@ export default function AdminPackages() {
                   </label>
                 </div>
               </details>
+
+              {formError && (
+                <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                  {formError}
+                </p>
+              )}
 
               <div className="flex gap-2.5 border-t border-slate-100 pt-4">
                 <button

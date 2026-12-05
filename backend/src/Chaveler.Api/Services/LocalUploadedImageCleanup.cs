@@ -3,7 +3,7 @@ using Chaveler.Application;
 namespace Chaveler.Api.Services;
 
 public sealed class LocalUploadedImageCleanup(
-    IWebHostEnvironment environment,
+    StoragePaths storagePaths,
     IHttpContextAccessor httpContextAccessor) : IUploadedImageCleanup
 {
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -63,10 +63,7 @@ public sealed class LocalUploadedImageCleanup(
             !Guid.TryParseExact(Path.GetFileNameWithoutExtension(fileName), "N", out _))
             return null;
 
-        var webRoot = environment.WebRootPath;
-        if (string.IsNullOrWhiteSpace(webRoot))
-            webRoot = Path.Combine(environment.ContentRootPath, "wwwroot");
-        var uploadsRoot = Path.GetFullPath(Path.Combine(webRoot, "uploads", "packages"));
+        var uploadsRoot = Path.GetFullPath(storagePaths.PackageUploadsDirectory);
         var candidate = Path.GetFullPath(Path.Combine(uploadsRoot, fileName));
         var rootWithSeparator = uploadsRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         if (!candidate.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))

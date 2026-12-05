@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { Compass, Home, Search } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
-import { CartProvider } from '@/context/CartContext';
+import { CartProvider, useCart } from '@/context/CartContext';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import Landing from '@/pages/Landing';
@@ -129,7 +129,7 @@ function NotFound() {
 }
 
 function StorefrontLayout() {
-  const [cartOpen, setCartOpen] = useState(false);
+  const { cartOpen, openCart, closeCart } = useCart();
   const { pathname } = useLocation();
 
   return (
@@ -141,14 +141,14 @@ function StorefrontLayout() {
         Skip to content
       </a>
 
-      <Navbar onCart={() => setCartOpen(true)} />
+      <Navbar onCart={openCart} />
       <main id="main-content" className="flex-1">
         <div key={pathname} className="page-reveal">
           <Outlet />
         </div>
       </main>
       <Footer />
-      {cartOpen && <MiniCart onClose={() => setCartOpen(false)} />}
+      {cartOpen && <MiniCart onClose={closeCart} />}
     </div>
   );
 }
@@ -165,14 +165,7 @@ export default function App() {
               <Route path="/" element={<Landing />} />
               <Route path="/packages" element={<Packages />} />
               <Route path="/packages/:slug" element={<PackageDetails />} />
-              <Route
-                path="/visa-assistance"
-                element={
-                  <RequireAuth>
-                    <VisaAssistance />
-                  </RequireAuth>
-                }
-              />
+              <Route path="/visa-assistance" element={<VisaAssistance />} />
               <Route
                 path="/checkout"
                 element={

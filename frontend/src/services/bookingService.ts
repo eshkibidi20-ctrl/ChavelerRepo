@@ -1,11 +1,23 @@
 import { apiRequest } from '@/services/apiClient';
 import type { BookingConfirmationDto, BookingDto, CreateBookingRequestDto } from '@/types/travel';
 
+export interface HitPayCheckoutDto {
+  paymentRequestId: string;
+  checkoutUrl: string;
+}
+
 export async function createBooking(request: CreateBookingRequestDto): Promise<BookingConfirmationDto> {
   return apiRequest<BookingConfirmationDto>('/bookings', {
     method: 'POST',
     body: JSON.stringify(request),
   });
+}
+
+export async function createHitPayCheckout(referenceCode: string): Promise<HitPayCheckoutDto> {
+  return apiRequest<HitPayCheckoutDto>(
+    `/bookings/${encodeURIComponent(referenceCode)}/hitpay-checkout`,
+    { method: 'POST' },
+  );
 }
 
 export async function getMyBookings(): Promise<BookingDto[]> {

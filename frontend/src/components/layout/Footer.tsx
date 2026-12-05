@@ -83,10 +83,14 @@ export default function Footer() {
               className="mt-3 rounded-xl border border-teal/25 bg-teal/10 p-3.5 text-xs"
             >
               <p className="flex items-center gap-1.5 font-bold text-teal">
-                <CheckCircle2 size={14} /> You’re on the list!
+                <CheckCircle2 size={14} /> Request noted
               </p>
               <p className="mt-1 text-[11px] text-slate-600">
-                Watch your inbox for upcoming deals and travel guides.
+                For instant promos or custom quotes, email{' '}
+                <a href="mailto:hello@chaveler.ph" className="font-semibold text-teal underline">
+                  hello@chaveler.ph
+                </a>
+                .
               </p>
               <button
                 type="button"
@@ -120,7 +124,7 @@ export default function Footer() {
 
       <div className="border-t border-slate-200/80 px-5 py-4 text-center text-[11px] font-semibold text-slate-400">
         © 2026 Chaveler Travel &amp; Tours <span className="mx-2">·</span>{' '}
-        <span className="text-teal">Demo mode</span>
+        <span className="text-teal">Curated trips &amp; visa assistance</span>
       </div>
     </footer>
   );

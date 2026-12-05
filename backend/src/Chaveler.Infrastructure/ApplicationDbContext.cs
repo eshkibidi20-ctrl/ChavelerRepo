@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using Chaveler.Application;
 using Chaveler.Domain;
@@ -7,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Npgsql;
 
 namespace Chaveler.Infrastructure;
 
@@ -151,6 +153,42 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             }
         }
         return base.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<T> ExecuteSerializableAsync<T>(
+        Func<CancellationToken, Task<T>> action,
+        CancellationToken cancellationToken)
+    {
+        if (!Database.IsRelational())
+            return await action(cancellationToken);
+
+        await using var transaction = await Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        try
+        {
+            var result = await action(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        catch (Exception ex) when (IsSerializationFailure(ex))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw new ConflictException("Availability changed while confirming your booking. Please try again.");
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    private static bool IsSerializationFailure(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException pg && pg.SqlState == PostgresErrorCodes.SerializationFailure)
+                return true;
+        }
+        return false;
     }
 }
 

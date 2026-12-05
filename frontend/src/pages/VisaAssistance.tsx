@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,7 +10,11 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/context/AuthContext';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { getVisaCountries, submitVisaInquiry } from '@/services/visaService';
+import { getLocalYearMonth } from '@/utils/format';
 import type { VisaCountryDto, VisaInquiryDto } from '@/types/travel';
 
 const peso = (value: number) =>
@@ -29,6 +33,9 @@ const HOW_IT_WORKS = [
 ] as const;
 
 export default function VisaAssistance() {
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<VisaCountryDto | null>(null);
   const [step, setStep] = useState<'process' | 'checklist' | 'form' | 'submitted'>('process');
@@ -38,14 +45,26 @@ export default function VisaAssistance() {
   const [loadingCountries, setLoadingCountries] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = getLocalYearMonth();
 
   useEffect(() => {
     let active = true;
     void getVisaCountries()
       .then((data) => {
-        if (active) setCountries(data);
+        if (!active) return;
+        setCountries(data);
+        const requestedCountry = searchParams.get('country');
+        if (requestedCountry) {
+          const match = data.find(
+            (c) => c.country.toLowerCase() === requestedCountry.trim().toLowerCase(),
+          );
+          if (match) {
+            setSelected(match);
+            setStep(searchParams.get('apply') === '1' ? 'form' : 'process');
+          }
+        }
       })
       .catch((error: unknown) => {
         if (active) setLoadError(error instanceof Error ? error.message : 'Could not load destinations.');
@@ -56,7 +75,7 @@ export default function VisaAssistance() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [searchParams]);
 
   const filteredCountries = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -68,32 +87,25 @@ export default function VisaAssistance() {
     );
   }, [search, countries]);
 
-  useEffect(() => {
-    if (!selected) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [selected]);
-
   const openCountry = (country: VisaCountryDto) => {
     setSelected(country);
     setCheckedDocs([]);
+    setSubmitError(null);
     setStep('process');
   };
 
   const closeModal = () => {
     setSelected(null);
     setStep('process');
+    if (searchParams.has('country') || searchParams.has('apply')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('country');
+      next.delete('apply');
+      setSearchParams(next, { replace: true });
+    }
   };
+
+  useDialogA11y(Boolean(selected), closeModal, modalRef);
 
   const toggleDoc = (doc: string) => {
     setCheckedDocs((prev) =>
@@ -145,7 +157,7 @@ export default function VisaAssistance() {
         </div>
 
         {/* Country Search Input */}
-        <div className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 shadow-2xs transition focus-within:border-teal focus-within:ring-2 focus-within:ring-teal/15 lg:w-72">
+        <div className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 shadow-sm transition focus-within:border-teal focus-within:ring-2 focus-within:ring-teal/15 lg:w-72">
           <Search size={16} className="shrink-0 text-slate-400" />
           <input
             value={search}
@@ -188,7 +200,7 @@ export default function VisaAssistance() {
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-3xl">{country.flag}</span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-teal shadow-2xs">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-teal shadow-sm">
                     <Clock3 size={11} />
                     {country.processingDays}
                   </span>
@@ -255,9 +267,10 @@ export default function VisaAssistance() {
       {selected && (
         <div
           onClick={closeModal}
-          className="overlay-reveal fixed inset-0 z-50 flex items-end justify-center bg-navy/50 p-0 backdrop-blur-xs sm:items-center sm:p-5"
+          className="overlay-reveal fixed inset-0 z-50 flex items-end justify-center bg-navy/50 p-0 backdrop-blur-sm sm:items-center sm:p-5"
         >
           <div
+            ref={modalRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="country-visa-title"
@@ -394,11 +407,65 @@ export default function VisaAssistance() {
             )}
 
             {step === 'form' && (
+              authLoading ? (
+                <div className="mt-6 flex items-center justify-center gap-3 py-12 text-sm font-semibold text-slate-500">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal border-t-transparent" />
+                  Checking your account…
+                </div>
+              ) : !isAuthenticated ? (
+                <div className="mt-6 space-y-5">
+                  <div className="rounded-2xl border border-teal/20 bg-teal/[0.04] p-6 text-center">
+                    <ShieldCheck className="mx-auto text-teal" size={26} />
+                    <h3 className="mt-3 font-display text-lg font-extrabold text-navy">
+                      Sign in to apply for {selected.country} visa assistance
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-slate-500">
+                      Sign in or create a Chaveler account so our visa team can record your
+                      application and track your document updates.
+                    </p>
+                    <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+                      <Link
+                        to="/sign-in"
+                        state={{
+                          from: {
+                            pathname: location.pathname,
+                            search: `?country=${encodeURIComponent(selected.country)}&apply=1`,
+                          },
+                        }}
+                        className="rounded-xl bg-coral px-5 py-3 text-sm font-bold text-white shadow-md shadow-coral/20 transition hover:bg-orange-600"
+                      >
+                        Sign in to apply
+                      </Link>
+                      <Link
+                        to="/sign-up"
+                        state={{
+                          from: {
+                            pathname: location.pathname,
+                            search: `?country=${encodeURIComponent(selected.country)}&apply=1`,
+                          },
+                        }}
+                        className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-navy transition hover:border-teal hover:text-teal"
+                      >
+                        Create account
+                      </Link>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep('checklist')}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-bold text-slate-600 transition hover:border-navy hover:text-navy"
+                  >
+                    <ArrowLeft size={14} /> Back to checklist
+                  </button>
+                </div>
+              ) : (
               <form onSubmit={handleInquirySubmit} className="mt-6 space-y-4">
                 <label className="block text-xs font-bold text-slate-600">
                   Full name
                   <input
+                    key={`va-name-${user?.id ?? 'guest'}`}
                     name="name"
+                    defaultValue={user?.name ?? ''}
                     autoComplete="name"
                     required
                     placeholder="Juan Dela Cruz"
@@ -425,8 +492,10 @@ export default function VisaAssistance() {
                   <label className="block text-xs font-bold text-slate-600">
                     Email address
                     <input
+                      key={`va-email-${user?.id ?? 'guest'}`}
                       name="email"
                       type="email"
+                      defaultValue={user?.email ?? ''}
                       autoComplete="email"
                       required
                       placeholder="juan@email.com"
@@ -436,8 +505,10 @@ export default function VisaAssistance() {
                   <label className="block text-xs font-bold text-slate-600">
                     Mobile number
                     <input
+                      key={`va-phone-${user?.id ?? 'guest'}`}
                       name="phone"
                       type="tel"
+                      defaultValue={user?.phone ?? ''}
                       autoComplete="tel"
                       required
                       placeholder="+63 917 000 0000"
@@ -485,6 +556,7 @@ export default function VisaAssistance() {
                   Pay the handling fee in cash at any Chaveler office or branch. No online checkout.
                 </p>
               </form>
+              )
             )}
 
             {step === 'submitted' && (

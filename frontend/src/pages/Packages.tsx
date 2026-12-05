@@ -1,45 +1,71 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { CalendarDays, MapPin, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { Clock3, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import PackageCard from '@/components/ui/PackageCard';
+import { useSavedPackages } from '@/hooks/useSavedPackages';
 import { getTourPackages } from '../services/travelService';
 import type { TourPackageDto } from '@/types/travel';
 
 const CATEGORIES = ['All', 'Domestic', 'International', 'Activities'] as const;
+const DURATIONS = ['Any duration', 'Day Tour', '3D2N', '4D3N', '5D4N+'] as const;
 type CategoryFilter = (typeof CATEGORIES)[number];
+type DurationFilter = (typeof DURATIONS)[number];
 
-const peso = (value: number) =>
-  new Intl.NumberFormat('en-PH', {
-    style: 'currency',
-    currency: 'PHP',
-    maximumFractionDigits: 0,
-  }).format(value);
+function matchesDuration(pkg: TourPackageDto, filter: DurationFilter): boolean {
+  if (filter === 'Any duration') return true;
+  if (filter === 'Day Tour') return pkg.days <= 1 || /day\s*tour/i.test(pkg.duration);
+  if (filter === '3D2N') return pkg.days === 3 || /3\s*d/i.test(pkg.duration);
+  if (filter === '4D3N') return pkg.days === 4 || /4\s*d/i.test(pkg.duration);
+  if (filter === '5D4N+') return pkg.days >= 5;
+  return true;
+}
 
 export default function Packages() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [packages, setPackages] = useState<TourPackageDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [query, setQuery] = useState(searchParams.get('q') ?? '');
+  const [query, setQuery] = useState(searchParams.get('search') ?? searchParams.get('q') ?? '');
   const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc'>('featured');
+  const { savedIds, toggleSave } = useSavedPackages();
 
   const rawCategory = searchParams.get('category');
   const activeCategory: CategoryFilter = CATEGORIES.includes(rawCategory as CategoryFilter)
     ? (rawCategory as CategoryFilter)
     : 'All';
 
+  const rawDuration = searchParams.get('duration');
+  const activeDuration: DurationFilter = DURATIONS.includes(rawDuration as DurationFilter)
+    ? (rawDuration as DurationFilter)
+    : 'Any duration';
+
+  useEffect(() => {
+    const paramQuery = searchParams.get('search') ?? searchParams.get('q') ?? '';
+    setQuery(paramQuery);
+  }, [searchParams]);
+
+  useEffect(() => {
+    if ((location.state as { focusSearch?: boolean } | null)?.focusSearch) {
+      searchInputRef.current?.focus();
+    }
+  }, [location.state]);
+
   useEffect(() => {
     let active = true;
-    void getTourPackages().then((data) => {
-      if (active) {
-        setPackages(data);
-      }
-    }).catch((error: unknown) => {
-      if (active) {
-        setLoadError(error instanceof Error ? error.message : 'Unable to load tour packages.');
-      }
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
+    void getTourPackages()
+      .then((data) => {
+        if (active) setPackages(data);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setLoadError(error instanceof Error ? error.message : 'Unable to load tour packages.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -52,20 +78,33 @@ export default function Packages() {
     setSearchParams(next);
   };
 
+  const setDuration = (dur: DurationFilter) => {
+    const next = new URLSearchParams(searchParams);
+    if (dur === 'Any duration') next.delete('duration');
+    else next.set('duration', dur);
+    setSearchParams(next);
+  };
+
+  const clearAllFilters = () => {
+    setQuery('');
+    setSearchParams(new URLSearchParams());
+  };
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = packages.filter((pkg) => {
       const matchesCat = activeCategory === 'All' || pkg.category === activeCategory;
+      const matchesDur = matchesDuration(pkg, activeDuration);
       const matchesQuery =
         !q ||
         `${pkg.title} ${pkg.destination} ${pkg.shortDescription ?? ''}`.toLowerCase().includes(q);
-      return matchesCat && matchesQuery;
+      return matchesCat && matchesDur && matchesQuery;
     });
 
     if (sortBy === 'price_asc') return [...list].sort((a, b) => a.promoPrice - b.promoPrice);
     if (sortBy === 'price_desc') return [...list].sort((a, b) => b.promoPrice - a.promoPrice);
     return list;
-  }, [packages, activeCategory, query, sortBy]);
+  }, [packages, activeCategory, activeDuration, query, sortBy]);
 
   return (
     <div className="mx-auto max-w-7xl px-5 py-12 lg:px-8">
@@ -84,20 +123,30 @@ export default function Packages() {
       </div>
 
       {/* Search & Category Filter Bar */}
-      <div className="mt-8 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs">
+      <div className="mt-8 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <div className="flex flex-1 items-center gap-2 rounded-xl bg-slate-50 px-3.5 ring-1 ring-slate-200/70 transition focus-within:bg-white focus-within:ring-2 focus-within:ring-teal">
             <Search size={16} className="shrink-0 text-slate-400" />
             <input
+              ref={searchInputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search Palawan, Bali, Siargao, island hopping..."
+              aria-label="Search tour packages"
               className="w-full bg-transparent py-2.5 text-sm text-navy outline-none placeholder:text-slate-400"
             />
             {query && (
               <button
                 type="button"
-                onClick={() => setQuery('')}
+                onClick={() => {
+                  setQuery('');
+                  if (searchParams.has('search') || searchParams.has('q')) {
+                    const next = new URLSearchParams(searchParams);
+                    next.delete('search');
+                    next.delete('q');
+                    setSearchParams(next);
+                  }
+                }}
                 aria-label="Clear search"
                 className="rounded-full p-1 text-slate-400 transition hover:bg-slate-200/60 hover:text-navy"
               >
@@ -114,7 +163,7 @@ export default function Packages() {
                 onClick={() => setCategory(cat)}
                 className={`whitespace-nowrap rounded-xl px-4 py-2 text-xs font-bold transition ${
                   activeCategory === cat
-                    ? 'bg-navy text-white shadow-xs'
+                    ? 'bg-navy text-white shadow-sm'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-navy'
                 }`}
               >
@@ -123,18 +172,36 @@ export default function Packages() {
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal size={14} className="hidden text-slate-400 sm:block" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              aria-label="Sort packages"
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-navy outline-none transition focus:border-teal focus:bg-white"
-            >
-              <option value="featured">Featured</option>
-              <option value="price_asc">Price: Low to high</option>
-              <option value="price_desc">Price: High to low</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <Clock3 size={14} className="hidden text-slate-400 sm:block" />
+              <select
+                value={activeDuration}
+                onChange={(e) => setDuration(e.target.value as DurationFilter)}
+                aria-label="Filter by duration"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-navy outline-none transition focus:border-teal focus:bg-white"
+              >
+                {DURATIONS.map((dur) => (
+                  <option key={dur} value={dur}>
+                    {dur}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <SlidersHorizontal size={14} className="hidden text-slate-400 sm:block" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                aria-label="Sort packages"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-navy outline-none transition focus:border-teal focus:bg-white"
+              >
+                <option value="featured">Featured</option>
+                <option value="price_asc">Price: Low to high</option>
+                <option value="price_desc">Price: High to low</option>
+              </select>
+            </div>
           </div>
         </div>
       </div>
@@ -165,71 +232,12 @@ export default function Packages() {
       ) : filtered.length > 0 ? (
         <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((pkg) => (
-            <Link
+            <PackageCard
               key={pkg.id}
-              to={`/packages/${pkg.slug}`}
-              className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition hover:-translate-y-0.5 hover:border-teal/40 hover:shadow-lg hover:shadow-navy/5"
-            >
-              <div className="relative h-52 overflow-hidden bg-slate-100">
-                <img
-                  src={pkg.imageUrl}
-                  alt={pkg.title}
-                  loading="lazy"
-                  className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                />
-                <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-navy shadow-xs">
-                  {pkg.category}
-                </span>
-                {pkg.discountPercent > 0 && (
-                  <span className="absolute right-3 top-3 rounded-full bg-coral px-2.5 py-1 text-[10px] font-extrabold text-white shadow-xs">
-                    {pkg.discountPercent}% OFF
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-1 flex-col p-5">
-                <div className="flex items-center gap-3 text-xs font-medium text-slate-400">
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin size={12} className="text-teal" />
-                    {pkg.destination}
-                  </span>
-                  <span>·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <CalendarDays size={12} className="text-teal" />
-                    {pkg.duration}
-                  </span>
-                </div>
-
-                <h2 className="mt-2 font-display text-lg font-extrabold leading-snug text-navy transition group-hover:text-teal">
-                  {pkg.title}
-                </h2>
-
-                {pkg.shortDescription && (
-                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-500">
-                    {pkg.shortDescription}
-                  </p>
-                )}
-
-                <div className="mt-auto flex items-end justify-between border-t border-slate-100 pt-4">
-                  <div>
-                    <span className="block text-[11px] text-slate-400">Starting from</span>
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-display text-xl font-extrabold text-navy">
-                        {peso(pkg.promoPrice)}
-                      </span>
-                      {pkg.regularPrice > pkg.promoPrice && (
-                        <span className="text-xs font-semibold text-slate-400 line-through">
-                          {peso(pkg.regularPrice)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <span className="rounded-lg bg-teal/10 px-3 py-2 text-[11px] font-extrabold text-teal transition group-hover:bg-teal group-hover:text-white">
-                    View trip
-                  </span>
-                </div>
-              </div>
-            </Link>
+              item={pkg}
+              isSaved={savedIds.includes(pkg.id)}
+              onToggleSave={toggleSave}
+            />
           ))}
         </div>
       ) : loadError ? (
@@ -251,10 +259,7 @@ export default function Packages() {
           </p>
           <button
             type="button"
-            onClick={() => {
-              setQuery('');
-              setCategory('All');
-            }}
+            onClick={clearAllFilters}
             className="mt-4 rounded-xl bg-navy px-4 py-2.5 text-xs font-bold text-white transition hover:bg-teal"
           >
             Clear filters

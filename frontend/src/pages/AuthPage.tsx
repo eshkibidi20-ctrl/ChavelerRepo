@@ -10,7 +10,6 @@ import {
   EyeOff,
   FileCheck2,
   KeyRound,
-  Plane,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
@@ -25,7 +24,7 @@ interface AuthLocationState {
   confirmed?: boolean;
   passwordReset?: boolean;
   email?: string;
-  from?: { pathname?: string };
+  from?: { pathname?: string; search?: string };
 }
 
 function getErrorMessage(error: unknown): string {
@@ -83,17 +82,12 @@ export default function AuthPage() {
 
   const formRef = useRef<HTMLFormElement>(null);
 
-  // --- DIAGNOSTIC: log render + mode so we can see if the component is even mounting ---
-  useEffect(() => {
-    // eslint-disable-next-line no-console
-    console.log('[AuthPage] mounted, pathname=', location.pathname, 'mode=', mode);
-  }, [location.pathname, mode]);
-
   // Sync email query/state & reset transient fields when switching auth routes
   useEffect(() => {
     const state = location.state as AuthLocationState | null;
     const paramEmail = searchParams.get('email') ?? state?.email;
     if (paramEmail) setEmail(paramEmail);
+    if (mode !== 'register') setName('');
 
     setError('');
     setMessage(
@@ -118,7 +112,7 @@ export default function AuthPage() {
         state: state.from ? { from: state.from } : null,
       });
     }
-  }, [location.pathname, location.search, location.hash, location.state, navigate, resetToken, searchParams]);
+  }, [location.pathname, location.search, location.hash, location.state, mode, navigate, resetToken, searchParams]);
 
   // Countdown timer
   useEffect(() => {
@@ -144,7 +138,10 @@ export default function AuthPage() {
     passwordConfirmation.length > 0 && password === passwordConfirmation;
 
   const continueAfterSignIn = (roles: string[]) => {
-    const from = (location.state as AuthLocationState | null)?.from?.pathname;
+    const fromState = (location.state as AuthLocationState | null)?.from;
+    const from = fromState?.pathname
+      ? `${fromState.pathname}${fromState.search ?? ''}`
+      : undefined;
     const canAccessAdmin = roles.some((role) =>
       ['Administrator', 'Staff', 'Viewer'].includes(role),
     );
@@ -154,41 +151,53 @@ export default function AuthPage() {
 
   const submitForm = async (e?: FormEvent<HTMLFormElement>) => {
     e?.preventDefault();
-    // eslint-disable-next-line no-console
-    console.log('[AuthPage] submitForm called', { mode, busy, email, passwordLen: password.length });
+    if (busy) return;
 
-    if (busy) {
-      // eslint-disable-next-line no-console
-      console.warn('[AuthPage] submitForm early-return: busy=true');
+    const trimmedEmail = email.trim();
+    if (mode === 'register' && name.trim().length < 2) {
+      setError('Enter your full name (at least 2 characters).');
       return;
     }
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (mode === 'confirm' && code.length !== 6) {
+      setError('Enter the six-digit confirmation code from your email.');
+      return;
+    }
+    if ((mode === 'login' || mode === 'register' || mode === 'reset') && !password) {
+      setError('Enter your password.');
+      return;
+    }
+    if ((mode === 'register' || mode === 'reset') && !passwordChecks.every((rule) => rule.met)) {
+      setError('Password must meet all listed requirements.');
+      return;
+    }
+
     setBusy(true);
     setError('');
     setMessage('');
 
     try {
       if (mode === 'register') {
-        // eslint-disable-next-line no-console
-        console.log('[AuthPage] calling register()');
-        await register({ name: name.trim(), email: email.trim(), password });
-        // eslint-disable-next-line no-console
-        console.log('[AuthPage] register() resolved, navigating to /confirm-email');
-        navigate(`/confirm-email?email=${encodeURIComponent(email.trim())}`, {
+        await register({ name: name.trim(), email: trimmedEmail, password });
+        navigate(`/confirm-email?email=${encodeURIComponent(trimmedEmail)}`, {
           state: initialState?.from ? { from: initialState.from } : null,
         });
       } else if (mode === 'confirm') {
-        await confirmEmail(email.trim(), code);
+        await confirmEmail(trimmedEmail, code);
         navigate('/sign-in', {
           replace: true,
           state: {
             confirmed: true,
-            email: email.trim(),
+            email: trimmedEmail,
             ...(initialState?.from ? { from: initialState.from } : {}),
           },
         });
       } else if (mode === 'forgot') {
         if (resendCooldown > 0) return;
-        const result = await requestPasswordReset(email.trim());
+        const result = await requestPasswordReset(trimmedEmail);
         setMessage(result.message);
         setResendCooldown(RESEND_COOLDOWN_SECONDS);
       } else if (mode === 'reset') {
@@ -200,18 +209,16 @@ export default function AuthPage() {
           setError('The passwords do not match.');
           return;
         }
-        await resetPassword({ email: email.trim(), token: resetToken, newPassword: password });
+        await resetPassword({ email: trimmedEmail, token: resetToken, newPassword: password });
         navigate('/sign-in', {
           replace: true,
-          state: { passwordReset: true, email: email.trim() },
+          state: { passwordReset: true, email: trimmedEmail },
         });
       } else {
-        const signedInUser = await signIn({ email: email.trim(), password });
+        const signedInUser = await signIn({ email: trimmedEmail, password });
         continueAfterSignIn(signedInUser.roles);
       }
     } catch (requestError) {
-      // eslint-disable-next-line no-console
-      console.error('[AuthPage] submit error', requestError);
       setError(getErrorMessage(requestError));
     } finally {
       setBusy(false);
@@ -219,8 +226,6 @@ export default function AuthPage() {
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    // eslint-disable-next-line no-console
-    console.log('[AuthPage] handleSubmit fired');
     event.preventDefault();
     void submitForm(event);
   };
@@ -313,9 +318,11 @@ export default function AuthPage() {
           </Link>
         </div>
         <div className="relative max-w-md">
-          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-white/10 text-teal-200 ring-1 ring-white/15">
-            <Plane size={27} />
-          </span>
+          <img
+            src="/chaveler-icon.png"
+            alt="Chaveler"
+            className="h-14 w-14 rounded-2xl object-contain shadow-md ring-1 ring-white/20"
+          />
           <p className="mt-7 text-xs font-extrabold uppercase tracking-[.2em] text-teal-200">
             Your next trip, closer
           </p>
@@ -368,34 +375,27 @@ export default function AuthPage() {
         </div>
 
         {socialAuthMode && GOOGLE_CLIENT_ID && (
-          <div className={`mb-6 ${busy ? 'pointer-events-none opacity-60' : ''}`}>
-            <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
-              <GoogleLogin
-                onSuccess={(result) => void handleGoogleSignIn(result.credential)}
-                onError={() => setError('Google sign-in failed. Please try again.')}
-                useOneTap={false}
-                text={mode === 'register' ? 'signup_with' : 'signin_with'}
-                shape="rectangular"
-                width="100%"
-              />
-            </GoogleOAuthProvider>
-          </div>
+          <>
+            <div className={`mb-6 ${busy ? 'pointer-events-none opacity-60' : ''}`}>
+              <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+                <GoogleLogin
+                  onSuccess={(result) => void handleGoogleSignIn(result.credential)}
+                  onError={() => setError('Google sign-in failed. Please try again.')}
+                  useOneTap={false}
+                  text={mode === 'register' ? 'signup_with' : 'signin_with'}
+                  shape="rectangular"
+                  width="100%"
+                />
+              </GoogleOAuthProvider>
+            </div>
+
+            <div className="mb-6 flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="h-px flex-1 bg-slate-200" /> or continue with email{' '}
+              <span className="h-px flex-1 bg-slate-200" />
+            </div>
+          </>
         )}
 
-        {socialAuthMode && !GOOGLE_CLIENT_ID && (
-          <p className="mb-6 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-500">
-            Google sign-in can be enabled by setting <code>VITE_GOOGLE_CLIENT_ID</code>.
-          </p>
-        )}
-
-        {socialAuthMode && (
-          <div className="mb-6 flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            <span className="h-px flex-1 bg-slate-200" /> or continue with email{' '}
-            <span className="h-px flex-1 bg-slate-200" />
-          </div>
-        )}
-
-        {/* noValidate is diagnostic: lets JS handle submit even if a field fails native validation */}
         <form ref={formRef} onSubmit={handleSubmit} className="space-y-4" noValidate>
           {mode === 'register' && (
             <label className="block text-xs font-bold text-slate-600">
@@ -558,10 +558,6 @@ export default function AuthPage() {
 
           <button
             type="submit"
-            onClick={() => {
-              // eslint-disable-next-line no-console
-              console.log('[AuthPage] submit button clicked, disabled=', busy);
-            }}
             disabled={
               busy ||
               (mode === 'forgot' && resendCooldown > 0) ||

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Chaveler.Api.Services;
 using Chaveler.Application;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -43,7 +44,7 @@ public sealed class PackagesController(ISender sender) : ControllerBase
 [EnableRateLimiting("sensitive")]
 [Route("api/bookings")]
 [Produces("application/json")]
-public sealed class BookingsController(ISender sender, IWebHostEnvironment environment) : ControllerBase
+public sealed class BookingsController(ISender sender, StoragePaths storagePaths) : ControllerBase
 {
     /// <summary>List bookings belonging to the authenticated customer.</summary>
     [HttpGet("me")]
@@ -61,6 +62,20 @@ public sealed class BookingsController(ISender sender, IWebHostEnvironment envir
     [ProducesResponseType(typeof(BookingConfirmationDto), StatusCodes.Status201Created)]
     public async Task<IActionResult> Create([FromBody] CreateBookingCommand command, CancellationToken cancellationToken)
     {
+        var callerEmail = User.FindFirstValue(ClaimTypes.Email) ?? User.FindFirstValue("email");
+        if (string.IsNullOrWhiteSpace(callerEmail))
+            return Unauthorized();
+        var isPrivileged = User.IsInRole("Administrator") || User.IsInRole("Staff");
+        if (!isPrivileged && !string.Equals(command.LeadTraveler.Email.Trim(), callerEmail.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Account email mismatch",
+                Detail = "Lead traveler email must match your signed-in account email so your booking stays linked to your account."
+            });
+        }
+
         var result = await sender.Send(command, cancellationToken);
         return CreatedAtAction(nameof(Lookup), new { email = command.LeadTraveler.Email, referenceCode = result.ReferenceCode }, result);
     }
@@ -121,7 +136,7 @@ public sealed class BookingsController(ISender sender, IWebHostEnvironment envir
                 });
         }
 
-        var folder = Path.Combine(environment.ContentRootPath, "App_Data", "payment-proofs");
+        var folder = storagePaths.PaymentProofsDirectory;
         Directory.CreateDirectory(folder);
         var fileName = $"{Guid.NewGuid():N}{extension}";
         var fullPath = Path.Combine(folder, fileName);
@@ -147,8 +162,17 @@ public sealed class BookingsController(ISender sender, IWebHostEnvironment envir
     /// <summary>Look up a booking using the traveler's email and reference code.</summary>
     [HttpGet("lookup")]
     [ProducesResponseType(typeof(BookingDetailsDto), StatusCodes.Status200OK)]
-    public Task<BookingDetailsDto> Lookup([FromQuery] string email, [FromQuery] string referenceCode, CancellationToken cancellationToken) =>
-        sender.Send(new LookupBookingQuery(email, referenceCode), cancellationToken);
+    public async Task<ActionResult<BookingDetailsDto>> Lookup(
+        [FromQuery] string email, [FromQuery] string referenceCode, CancellationToken cancellationToken)
+    {
+        var callerEmail = User.FindFirstValue(ClaimTypes.Email) ?? User.FindFirstValue("email");
+        if (string.IsNullOrWhiteSpace(callerEmail))
+            return Unauthorized();
+        var isAdminViewer = User.IsInRole("Administrator") || User.IsInRole("Staff") || User.IsInRole("Viewer");
+        if (!isAdminViewer && !string.Equals(email.Trim(), callerEmail.Trim(), StringComparison.OrdinalIgnoreCase))
+            return Forbid();
+        return Ok(await sender.Send(new LookupBookingQuery(email, referenceCode), cancellationToken));
+    }
 }
 
 public sealed record PaymentProofUploadBody(IFormFile File, string TransactionReference);

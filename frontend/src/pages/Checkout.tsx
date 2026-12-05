@@ -13,7 +13,9 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { getLineSubtotal, MAX_ADULTS, MAX_CHILDREN, useCart } from '@/context/CartContext';
-import { createBooking } from '@/services/bookingService';
+import { useAuth } from '@/context/AuthContext';
+import { ApiRequestError } from '@/services/apiClient';
+import { createBooking, createHitPayCheckout } from '@/services/bookingService';
 import Stepper from '@/components/ui/Stepper';
 import type { BookingConfirmationDto } from '@/types/travel';
 
@@ -42,6 +44,7 @@ const PAYMENT_OPTIONS = [
 ] as const;
 
 export default function Checkout() {
+  const { user } = useAuth();
   const {
     items,
     subtotal,
@@ -75,6 +78,10 @@ export default function Checkout() {
     : total;
   const companionCount = Math.max(0, items.reduce((count, item) =>
     count + item.adults + item.children, 0) - 1);
+  const minPaxViolations = items.filter(
+    (item) => item.adults + item.children < (item.package.minPax ?? 1),
+  );
+  const canSubmitBooking = items.length > 0 && minPaxViolations.length === 0 && !submitting;
 
   useEffect(() => {
     if (!depositAvailable && paymentPlan === 'Reservation Deposit') setPaymentPlan('Full Payment');
@@ -88,13 +95,14 @@ export default function Checkout() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (items.length === 0 || submitting) return;
+    if (!canSubmitBooking) return;
 
     setSubmitting(true);
     setSubmitError(null);
 
     try {
       const form = new FormData(event.currentTarget);
+      const specialRequests = String(form.get('notes') ?? '').trim();
       const result = await createBooking({
         leadTraveler: {
           name: String(form.get('name') ?? '').trim(),
@@ -103,6 +111,7 @@ export default function Checkout() {
         },
         paymentMethod: payment,
         promoCode: promoCode || undefined,
+        ...(specialRequests ? { specialRequests } : {}),
         items: items.map((item) => ({
           package: { id: item.package.id },
           travelDate: item.travelDate,
@@ -121,8 +130,26 @@ export default function Checkout() {
 
       setConfirmation(result);
       clear();
-    } catch {
-      setSubmitError('We could not process your reservation right now. Please try again.');
+
+      try {
+        const hitPay = await createHitPayCheckout(result.referenceCode);
+        window.location.assign(hitPay.checkoutUrl);
+        return;
+      } catch (gatewayError) {
+        if (!(gatewayError instanceof ApiRequestError && gatewayError.status === 503)) {
+          setSubmitError(
+            gatewayError instanceof Error
+              ? `${gatewayError.message} You can retry online payment from My bookings.`
+              : 'Online checkout could not start right now. You can retry payment from My bookings.',
+          );
+        }
+      }
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : 'We could not process your reservation right now. Please try again.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -177,11 +204,17 @@ export default function Checkout() {
             <span className="font-bold text-navy">{payment}</span>
           </div>
           <div className="flex justify-between text-xs text-slate-500">
-            <span>Total amount</span>
+            <span>{confirmation.remainingBalance > 0 ? 'Deposit due now' : 'Amount due now'}</span>
             <span className="font-display text-sm font-extrabold text-navy">
               {peso(confirmation.amountDueNow)}
             </span>
           </div>
+          {confirmation.remainingBalance > 0 && (
+            <div className="flex justify-between text-xs text-slate-500">
+              <span>Trip total</span>
+              <span className="font-bold text-navy">{peso(confirmation.total)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-xs text-slate-500">
             <span>Remaining balance</span>
             <span className="font-bold text-navy">{peso(confirmation.remainingBalance)}</span>
@@ -250,7 +283,7 @@ export default function Checkout() {
         <form onSubmit={submit} className="mt-10 grid gap-10 lg:grid-cols-[1fr_410px]">
           <div className="space-y-6">
             {/* Step 1: Lead Traveler Details */}
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xs">
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
               <div className="flex items-center gap-3">
                 <span className="grid h-7 w-7 place-items-center rounded-full bg-teal/10 text-xs font-extrabold text-teal">
                   1
@@ -265,7 +298,9 @@ export default function Checkout() {
                 <label className="text-xs font-bold text-slate-600 sm:col-span-2">
                   Full name
                   <input
+                    key={`checkout-name-${user?.id ?? 'guest'}`}
                     name="name"
+                    defaultValue={user?.name ?? ''}
                     autoComplete="name"
                     required
                     minLength={2}
@@ -276,8 +311,10 @@ export default function Checkout() {
                 <label className="text-xs font-bold text-slate-600">
                   Email address
                   <input
+                    key={`checkout-email-${user?.id ?? 'guest'}`}
                     name="email"
                     type="email"
+                    defaultValue={user?.email ?? ''}
                     autoComplete="email"
                     required
                     className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-medium text-navy outline-none transition focus:border-teal focus:bg-white focus:ring-2 focus:ring-teal/15"
@@ -287,8 +324,10 @@ export default function Checkout() {
                 <label className="text-xs font-bold text-slate-600">
                   Mobile number
                   <input
+                    key={`checkout-phone-${user?.id ?? 'guest'}`}
                     name="phone"
                     type="tel"
+                    defaultValue={user?.phone ?? ''}
                     autoComplete="tel"
                     required
                     minLength={7}
@@ -333,7 +372,7 @@ export default function Checkout() {
             </section>
 
             {/* Step 2: Payment Option */}
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xs">
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
               <div className="flex items-center gap-3">
                 <span className="grid h-7 w-7 place-items-center rounded-full bg-teal/10 text-xs font-extrabold text-teal">
                   2
@@ -347,7 +386,12 @@ export default function Checkout() {
               <div className="mt-5 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Payment plan">
                 {([
                   { id: 'Full Payment' as const, description: `Pay ${peso(total)} now` },
-                  { id: 'Reservation Deposit' as const, description: `${depositPercent}% now; balance due 7 days before travel` },
+                  {
+                    id: 'Reservation Deposit' as const,
+                    description: depositAvailable
+                      ? `${depositPercent}% now; balance due 7 days before travel`
+                      : 'Unavailable: one or more selected trips require full payment',
+                  },
                 ]).map((plan) => {
                   const disabled = plan.id === 'Reservation Deposit' && !depositAvailable;
                   return (
@@ -441,16 +485,21 @@ export default function Checkout() {
                         label="Adults"
                         value={item.adults}
                         min={1}
-                        max={MAX_ADULTS}
+                        max={Math.min(MAX_ADULTS, Math.max(1, (item.package.maxSlotsPerDate || MAX_ADULTS) - item.children))}
                         onChange={(adults) => updateItem(item.id, { adults })}
                       />
                       <Stepper
                         label="Children (50% off)"
                         value={item.children}
                         min={0}
-                        max={MAX_CHILDREN}
+                        max={Math.min(MAX_CHILDREN, Math.max(0, (item.package.maxSlotsPerDate || MAX_CHILDREN) - item.adults))}
                         onChange={(children) => updateItem(item.id, { children })}
                       />
+                      {item.adults + item.children < (item.package.minPax ?? 1) && (
+                        <p role="alert" className="text-[11px] font-semibold text-coral">
+                          Minimum {item.package.minPax} travelers required for this package.
+                        </p>
+                      )}
                     </div>
 
                     <div className="mt-2.5 flex items-center justify-between text-xs">
@@ -562,15 +611,15 @@ export default function Checkout() {
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={!canSubmitBooking}
               className="touch-target mt-5 w-full rounded-xl bg-coral py-3.5 text-sm font-bold text-white shadow-lg shadow-coral/25 transition hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {submitting ? 'Confirming booking...' : `Reserve trip · ${peso(estimatedAmountDueNow)}`}
+              {submitting ? 'Starting checkout...' : `Reserve & pay · ${peso(estimatedAmountDueNow)}`}
             </button>
 
             <p className="mt-4 text-center text-[11px] font-medium text-slate-400">
               <ShieldCheck size={13} className="mr-1 inline text-teal" />
-              Your details are kept safe · Free cancellation up to 7 days prior
+              Secure checkout via HitPay · Instant confirmation on completion
             </p>
           </aside>
         </form>

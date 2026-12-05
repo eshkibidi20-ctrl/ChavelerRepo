@@ -12,7 +12,7 @@ namespace Chaveler.Api.Controllers;
 [EnableRateLimiting("sensitive")]
 [Route("api/admin/uploads")]
 [Produces("application/json")]
-public sealed class AdminUploadsController(IWebHostEnvironment environment) : ControllerBase
+public sealed class AdminUploadsController(StoragePaths storagePaths) : ControllerBase
 {
     private const long MaximumImageSize = 10 * 1024 * 1024;
     private static readonly IReadOnlyDictionary<string, string> SupportedTypes =
@@ -54,10 +54,9 @@ public sealed class AdminUploadsController(IWebHostEnvironment environment) : Co
         if (!await HasValidSignatureAsync(file, extension, cancellationToken))
             return InvalidImage("The file contents do not match the selected image type.");
 
-        var webRoot = environment.WebRootPath;
-        if (string.IsNullOrWhiteSpace(webRoot))
-            webRoot = Path.Combine(environment.ContentRootPath, "wwwroot");
-        var uploadDirectory = Path.Combine(webRoot, "uploads", normalizedFolder);
+        var uploadDirectory = normalizedFolder == "packages"
+            ? storagePaths.PackageUploadsDirectory
+            : storagePaths.DestinationUploadsDirectory;
         Directory.CreateDirectory(uploadDirectory);
 
         var fileName = $"{Guid.NewGuid():N}{extension}";

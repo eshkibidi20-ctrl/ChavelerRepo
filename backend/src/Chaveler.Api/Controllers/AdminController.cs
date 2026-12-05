@@ -1,3 +1,4 @@
+using Chaveler.Api.Services;
 using Chaveler.Application;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -10,7 +11,7 @@ namespace Chaveler.Api.Controllers;
 [Authorize(Policy = "AdminWorkspace")]
 [Route("api/admin")]
 [Produces("application/json")]
-public sealed class AdminController(ISender sender, IWebHostEnvironment environment) : ControllerBase
+public sealed class AdminController(ISender sender, StoragePaths storagePaths) : ControllerBase
 {
     /// <summary>Get dashboard totals and recent activity.</summary>
     [HttpGet("dashboard")]
@@ -45,13 +46,14 @@ public sealed class AdminController(ISender sender, IWebHostEnvironment environm
             ".pdf" => "application/pdf",
             _ => "application/octet-stream"
         };
-        var fullPath = Path.Combine(environment.ContentRootPath, "App_Data", "payment-proofs", storedFileName);
+        var fullPath = Path.Combine(storagePaths.PaymentProofsDirectory, storedFileName);
         if (!System.IO.File.Exists(fullPath))
             return NotFound();
         return PhysicalFile(fullPath, contentType, enableRangeProcessing: true);
     }
 
     /// <summary>Change a booking's status.</summary>
+    [Authorize(Roles = "Administrator,Staff")]
     [HttpPatch("bookings/{id:guid}/status")]
     public Task<AdminBookingDto> UpdateBookingStatus(Guid id, [FromBody] UpdateBookingStatusBody body, CancellationToken ct) =>
         sender.Send(new UpdateBookingStatusCommand(id, body.Status), ct);
@@ -119,6 +121,7 @@ public sealed class AdminController(ISender sender, IWebHostEnvironment environm
         sender.Send(new GetAdminVisaInquiriesQuery(), ct);
 
     /// <summary>Update an inquiry's status and/or priority.</summary>
+    [Authorize(Roles = "Administrator,Staff")]
     [HttpPatch("visa-inquiries/{id:guid}")]
     public Task<AdminVisaInquiryDto> UpdateVisaInquiry(Guid id, [FromBody] UpdateVisaInquiryBody body, CancellationToken ct) =>
         sender.Send(body.ToCommand(id), ct);

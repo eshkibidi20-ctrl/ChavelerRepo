@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useRef } from 'react';
 import { ArrowRight, CalendarDays, ShieldCheck, ShoppingBag, Trash2, Users, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getLineSubtotal, useCart } from '@/context/CartContext';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 
 const peso = (value: number) =>
   new Intl.NumberFormat('en-PH', {
@@ -23,28 +24,17 @@ const formatDate = (isoDate: string) => {
 export default function MiniCart({ onClose }: { onClose: () => void }) {
   const { items, discount, total, removeItem } = useCart();
   const navigate = useNavigate();
+  const dialogRef = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
+  useDialogA11y(true, onClose, dialogRef);
 
   return (
     <div
       onClick={onClose}
-      className="overlay-reveal fixed inset-0 z-50 bg-navy/45 backdrop-blur-xs transition-opacity"
+      className="overlay-reveal fixed inset-0 z-50 bg-navy/45 backdrop-blur-sm transition-opacity"
     >
       <aside
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Your trip cart"

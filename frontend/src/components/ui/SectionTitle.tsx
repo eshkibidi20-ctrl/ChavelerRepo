@@ -19,7 +19,7 @@ export default function SectionTitle({
   onAction,
 }: SectionTitleProps) {
   const actionClasses =
-    'group inline-flex w-fit items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 py-2 text-xs font-bold text-navy shadow-2xs transition hover:border-teal/40 hover:bg-teal/5 hover:text-teal active:scale-[0.98]';
+    'group inline-flex w-fit items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 py-2 text-xs font-bold text-navy shadow-sm transition hover:border-teal/40 hover:bg-teal/5 hover:text-teal active:scale-[0.98]';
 
   return (
     <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">

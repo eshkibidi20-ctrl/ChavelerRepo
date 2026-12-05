@@ -7,7 +7,23 @@ const styles: Record<string, { pill: string; dot: string }> = {
     pill: 'border-amber-200/80 bg-amber-50 text-amber-800',
     dot: 'bg-amber-500',
   },
+  'Payment Submitted': {
+    pill: 'border-sky-200/80 bg-sky-50 text-sky-700',
+    dot: 'bg-sky-500',
+  },
   'Needs Review': {
+    pill: 'border-rose-200/80 bg-rose-50 text-rose-700',
+    dot: 'bg-rose-500',
+  },
+  'Cancellation Requested': {
+    pill: 'border-amber-200/80 bg-amber-50 text-amber-800',
+    dot: 'bg-amber-500',
+  },
+  'Date Change Requested': {
+    pill: 'border-amber-200/80 bg-amber-50 text-amber-800',
+    dot: 'bg-amber-500',
+  },
+  Cancelled: {
     pill: 'border-rose-200/80 bg-rose-50 text-rose-700',
     dot: 'bg-rose-500',
   },
@@ -30,6 +46,18 @@ const styles: Record<string, { pill: string; dot: string }> = {
   'In Progress': {
     pill: 'border-amber-200/80 bg-amber-50 text-amber-800',
     dot: 'bg-amber-500',
+  },
+  'Documents Reviewing': {
+    pill: 'border-sky-200/80 bg-sky-50 text-sky-700',
+    dot: 'bg-sky-500',
+  },
+  'Lodged at Embassy': {
+    pill: 'border-indigo-200/80 bg-indigo-50 text-indigo-700',
+    dot: 'bg-indigo-500',
+  },
+  Approved: {
+    pill: 'border-teal/20 bg-teal/10 text-teal',
+    dot: 'bg-teal',
   },
   Active: {
     pill: 'border-teal/20 bg-teal/10 text-teal',

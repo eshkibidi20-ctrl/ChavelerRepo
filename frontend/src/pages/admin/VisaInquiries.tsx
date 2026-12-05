@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -10,8 +10,19 @@ import {
   X,
 } from 'lucide-react';
 import { getAdminVisaInquiries, updateAdminVisaInquiry } from '@/services/adminService';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
+import { escapeCsvCell } from '@/utils/format';
 import type { AdminVisaInquiry } from '@/admin/types';
 import AdminStatusBadge from '@/components/ui/AdminStatusBadge';
+
+const VISA_STATUSES: AdminVisaInquiry['status'][] = [
+  'New',
+  'In Progress',
+  'Documents Reviewing',
+  'Lodged at Embassy',
+  'Approved',
+  'Completed',
+];
 
 export default function AdminVisaInquiries() {
   const [items, setItems] = useState<AdminVisaInquiry[]>([]);
@@ -22,6 +33,8 @@ export default function AdminVisaInquiries() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [savedFieldNote, setSavedFieldNote] = useState<string | null>(null);
+  const drawerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -45,14 +58,12 @@ export default function AdminVisaInquiries() {
     [items, selectedId],
   );
 
+  useDialogA11y(Boolean(selectedInquiry), () => setSelectedId(null), drawerRef);
+
   useEffect(() => {
-    if (!selectedInquiry) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedId(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedInquiry]);
+    setSavedFieldNote(null);
+    setMutationError(null);
+  }, [selectedId]);
 
   const filtered = useMemo(
     () =>
@@ -89,15 +100,15 @@ export default function AdminVisaInquiries() {
   const handleDownloadQueue = () => {
     const headers = ['Traveler', 'Email', 'Country', 'Purpose', 'Submitted', 'Priority', 'Status'];
     const rows = filtered.map((i) => [
-      `"${i.traveler}"`,
-      i.email,
-      `"${i.country}"`,
-      `"${i.purpose}"`,
-      `"${i.submittedAt}"`,
-      i.priority,
-      i.status,
+      escapeCsvCell(i.traveler),
+      escapeCsvCell(i.email),
+      escapeCsvCell(i.country),
+      escapeCsvCell(i.purpose),
+      escapeCsvCell(i.submittedAt),
+      escapeCsvCell(i.priority),
+      escapeCsvCell(i.status),
     ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -124,7 +135,7 @@ export default function AdminVisaInquiries() {
           type="button"
           onClick={handleDownloadQueue}
           disabled={filtered.length === 0}
-          className="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-navy shadow-2xs transition hover:border-teal hover:text-teal disabled:opacity-50"
+          className="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-navy shadow-sm transition hover:border-teal hover:text-teal disabled:opacity-50"
         >
           <FileText size={15} /> Download CSV ({filtered.length})
         </button>
@@ -132,14 +143,14 @@ export default function AdminVisaInquiries() {
 
       {/* SLA & Queue Health Cards */}
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <Clock3 className="text-coral" size={19} />
           <div className="mt-5 font-display text-2xl font-extrabold text-navy">
             {items.filter((inquiry) => inquiry.status === 'New').length}
           </div>
           <div className="mt-1 text-xs text-slate-400">New inquiries</div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <CheckCircle2 className="text-teal" size={19} />
           <div className="mt-5 font-display text-2xl font-extrabold text-navy">
             {items.filter((inquiry) => inquiry.status === 'Completed').length}
@@ -158,7 +169,7 @@ export default function AdminVisaInquiries() {
       </div>
 
       {/* Table Container */}
-      <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
+      <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
         {loadError && (
           <p role="alert" className="border-b border-red-200 bg-red-50 p-4 text-sm text-red-800">
             {loadError}
@@ -204,10 +215,11 @@ export default function AdminVisaInquiries() {
               className="rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5 text-xs font-bold text-navy outline-none focus:border-teal focus:bg-white"
             >
               <option>All statuses</option>
-              <option>New</option>
-              <option>Documents Reviewing</option>
-              <option>Lodged at Embassy</option>
-              <option>Completed</option>
+              {VISA_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -288,9 +300,10 @@ export default function AdminVisaInquiries() {
       {selectedInquiry && (
         <div
           onClick={() => setSelectedId(null)}
-          className="overlay-reveal fixed inset-0 z-50 bg-navy/40 backdrop-blur-xs"
+          className="overlay-reveal fixed inset-0 z-50 bg-navy/40 backdrop-blur-sm"
         >
           <aside
+            ref={drawerRef}
             role="dialog"
             aria-modal="true"
             aria-label="Visa inquiry details"
@@ -340,7 +353,7 @@ export default function AdminVisaInquiries() {
                   Stage progression
                 </h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {(['New', 'Documents Reviewing', 'Lodged at Embassy', 'Completed'] as const).map((st) => (
+                  {VISA_STATUSES.map((st) => (
                     <button
                       key={st}
                       type="button"
@@ -376,21 +389,49 @@ export default function AdminVisaInquiries() {
                 </div>
 
                 <div className="space-y-3">
-                  <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-                    Case ownership &amp; notes
-                  </h3>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                      Case ownership &amp; notes
+                    </h3>
+                    {savedFieldNote && (
+                      <span role="status" className="text-[11px] font-bold text-teal">
+                        {savedFieldNote}
+                      </span>
+                    )}
+                  </div>
                   <label className="block text-xs font-bold text-slate-600">
                     Assigned specialist
-                    <input key={`${selectedInquiry.id}-specialist`} defaultValue={selectedInquiry.assignedSpecialist ?? ''}
-                      onBlur={(event) => updateInquiry(selectedInquiry.id, { assignedSpecialist: event.target.value })}
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy outline-none focus:border-teal" />
+                    <input
+                      key={`${selectedInquiry.id}-specialist`}
+                      defaultValue={selectedInquiry.assignedSpecialist ?? ''}
+                      onBlur={(event) => {
+                        const next = event.target.value.trim();
+                        if (next !== (selectedInquiry.assignedSpecialist ?? '').trim()) {
+                          void updateInquiry(selectedInquiry.id, { assignedSpecialist: next }).then(() =>
+                            setSavedFieldNote('Saved'),
+                          );
+                        }
+                      }}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy outline-none focus:border-teal"
+                    />
                   </label>
                   <label className="block text-xs font-bold text-slate-600">
                     Internal case notes
-                    <textarea key={`${selectedInquiry.id}-notes`} defaultValue={selectedInquiry.internalNotes ?? ''}
-                      onBlur={(event) => updateInquiry(selectedInquiry.id, { internalNotes: event.target.value })}
-                      rows={4} maxLength={4000}
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy outline-none focus:border-teal" />
+                    <textarea
+                      key={`${selectedInquiry.id}-notes`}
+                      defaultValue={selectedInquiry.internalNotes ?? ''}
+                      onBlur={(event) => {
+                        const next = event.target.value;
+                        if (next !== (selectedInquiry.internalNotes ?? '')) {
+                          void updateInquiry(selectedInquiry.id, { internalNotes: next }).then(() =>
+                            setSavedFieldNote('Saved'),
+                          );
+                        }
+                      }}
+                      rows={4}
+                      maxLength={4000}
+                      className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-navy outline-none focus:border-teal"
+                    />
                   </label>
                 </div>
               </div>

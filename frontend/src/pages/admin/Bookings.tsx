@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -20,6 +20,8 @@ import {
   updateAdminBookingStatus,
   verifyAdminBookingPayment,
 } from '@/services/adminService';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
+import { escapeCsvCell } from '@/utils/format';
 import type { AdminBooking, AdminBookingDetails, AdminBookingStatus } from '@/admin/types';
 import AdminStatusBadge from '@/components/ui/AdminStatusBadge';
 
@@ -54,8 +56,13 @@ export default function AdminBookings() {
   const [selectedDetails, setSelectedDetails] = useState<AdminBookingDetails | null>(null);
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
+  const [rejectingOpen, setRejectingOpen] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState(
+    'Receipt needs re-upload. Please provide a clearer image showing the transaction reference and amount.',
+  );
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
   const [proofPreviewError, setProofPreviewError] = useState<string | null>(null);
+  const drawerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -78,6 +85,13 @@ export default function AdminBookings() {
     () => items.find((b) => b.id === selectedId) ?? null,
     [items, selectedId],
   );
+
+  useDialogA11y(Boolean(selectedBooking), () => setSelectedId(null), drawerRef);
+
+  useEffect(() => {
+    setRejectingOpen(false);
+    setMutationError(null);
+  }, [selectedId]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -180,12 +194,17 @@ export default function AdminBookings() {
 
   const rejectPayment = async () => {
     if (!selectedBooking) return;
+    const trimmedReason = rejectionReason.trim();
+    if (!trimmedReason) {
+      setMutationError('Provide a reason before rejecting payment proof.');
+      return;
+    }
     setMutationError(null);
     try {
-      const updated = await rejectAdminBookingPayment(selectedBooking.id,
-        'Receipt needs re-upload. Please provide a clearer image showing the transaction reference and amount.');
+      const updated = await rejectAdminBookingPayment(selectedBooking.id, trimmedReason);
       setItems((previous) => previous.map((item) => item.id === updated.id ? updated : item));
       setSelectedDetails((current) => current ? { ...current, booking: updated } : current);
+      setRejectingOpen(false);
     } catch (error) {
       setMutationError(error instanceof Error ? error.message : 'Could not reject payment proof.');
     }
@@ -209,17 +228,17 @@ export default function AdminBookings() {
   const handleExportCsv = () => {
     const headers = ['Reference', 'Traveler', 'Email', 'Package', 'Destination', 'Travel Date', 'Guests', 'Amount', 'Status'];
     const rows = filtered.map((b) => [
-      b.referenceCode,
-      `"${b.traveler}"`,
-      b.email,
-      `"${b.packageTitle}"`,
-      `"${b.destination}"`,
-      b.travelDate,
-      b.guests,
-      b.amount,
-      b.status,
+      escapeCsvCell(b.referenceCode),
+      escapeCsvCell(b.traveler),
+      escapeCsvCell(b.email),
+      escapeCsvCell(b.packageTitle),
+      escapeCsvCell(b.destination),
+      escapeCsvCell(b.travelDate),
+      escapeCsvCell(b.guests),
+      escapeCsvCell(b.amount),
+      escapeCsvCell(b.status),
     ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -256,14 +275,14 @@ export default function AdminBookings() {
           type="button"
           onClick={handleExportCsv}
           disabled={filtered.length === 0}
-          className="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-navy shadow-2xs transition hover:border-teal hover:text-teal disabled:opacity-50"
+          className="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-bold text-navy shadow-sm transition hover:border-teal hover:text-teal disabled:opacity-50"
         >
           <Download size={15} /> Export CSV ({filtered.length})
         </button>
       </div>
 
       {/* Filter Bar */}
-      <div className="mt-8 rounded-2xl border border-slate-200/90 bg-white p-3 shadow-2xs">
+      <div className="mt-8 rounded-2xl border border-slate-200/90 bg-white p-3 shadow-sm">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <div className="flex flex-1 items-center gap-2 rounded-xl bg-slate-50 px-3.5 ring-1 ring-slate-200/60 transition focus-within:bg-white focus-within:ring-2 focus-within:ring-teal">
             <Search size={16} className="shrink-0 text-slate-400" />
@@ -297,7 +316,7 @@ export default function AdminBookings() {
                   key={item}
                   className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition ${
                     status === item
-                      ? 'bg-navy text-white shadow-xs'
+                      ? 'bg-navy text-white shadow-sm'
                       : 'bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-navy'
                   }`}
                 >
@@ -326,7 +345,7 @@ export default function AdminBookings() {
       </div>
 
       {/* Table */}
-      <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
+      <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[940px] text-left">
             <thead>
@@ -404,9 +423,10 @@ export default function AdminBookings() {
       {selectedBooking && (
         <div
           onClick={() => setSelectedId(null)}
-          className="overlay-reveal fixed inset-0 z-50 bg-navy/40 backdrop-blur-xs"
+          className="overlay-reveal fixed inset-0 z-50 bg-navy/40 backdrop-blur-sm"
         >
           <aside
+            ref={drawerRef}
             role="dialog"
             aria-modal="true"
             aria-label="Booking details"
@@ -576,15 +596,52 @@ export default function AdminBookings() {
                   Update booking status
                 </h3>
                 {selectedBooking.status === 'Payment Submitted' && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={verifyPayment}
-                      className="rounded-xl bg-teal px-3 py-2.5 text-xs font-bold text-white">
-                      Verify Payment &amp; Confirm
-                    </button>
-                    <button type="button" onClick={rejectPayment}
-                      className="rounded-xl border border-coral px-3 py-2.5 text-xs font-bold text-coral">
-                      Reject / Re-upload
-                    </button>
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={verifyPayment}
+                        className="rounded-xl bg-teal px-3 py-2.5 text-xs font-bold text-white transition hover:bg-teal-700"
+                      >
+                        Verify Payment &amp; Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRejectingOpen((prev) => !prev)}
+                        className="rounded-xl border border-coral px-3 py-2.5 text-xs font-bold text-coral transition hover:bg-coral/5"
+                      >
+                        Reject / Re-upload
+                      </button>
+                    </div>
+                    {rejectingOpen && (
+                      <div className="space-y-2 rounded-xl border border-coral/30 bg-orange-50/60 p-3">
+                        <label className="block text-[11px] font-bold text-navy">
+                          Reason shown to traveler
+                          <textarea
+                            rows={2}
+                            value={rejectionReason}
+                            onChange={(e) => setRejectionReason(e.target.value)}
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs text-navy outline-none focus:border-coral"
+                          />
+                        </label>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setRejectingOpen(false)}
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={rejectPayment}
+                            className="rounded-lg bg-coral px-3 py-1.5 text-xs font-bold text-white"
+                          >
+                            Confirm rejection
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
                 {selectedBooking.status === 'Confirmed' && (

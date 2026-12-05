@@ -46,7 +46,7 @@ function ToggleSwitch({
         checked ? 'justify-end bg-teal' : 'justify-start bg-slate-200'
       }`}
     >
-      <span className="h-5 w-5 rounded-full bg-white shadow-xs" />
+      <span className="h-5 w-5 rounded-full bg-white shadow-sm" />
     </button>
   );
 }
@@ -158,7 +158,7 @@ export default function AdminSettings() {
               onClick={() => setTab(id as 'General' | 'Notifications' | 'Security')}
               className={`flex shrink-0 items-center gap-3 rounded-xl px-3.5 py-3 text-left text-xs font-bold transition ${
                 tab === id
-                  ? 'bg-navy text-white shadow-xs'
+                  ? 'bg-navy text-white shadow-sm'
                   : 'bg-white text-slate-500 hover:text-navy lg:bg-transparent lg:hover:bg-white'
               }`}
             >
@@ -171,7 +171,7 @@ export default function AdminSettings() {
         <div className="space-y-5">
           {tab === 'General' && (
             <>
-              <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xs">
+              <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
                 <div className="flex items-center gap-3">
                   <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal/10 text-teal">
                     <Globe2 size={18} />
@@ -216,7 +216,7 @@ export default function AdminSettings() {
                 </div>
               </section>
 
-              <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xs">
+              <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
                 <h2 className="font-display text-lg font-bold text-navy">Booking workflow</h2>
                 <div className="mt-5 divide-y divide-slate-100">
                   <div className="flex items-center justify-between gap-5 py-4 first:pt-0">
@@ -252,7 +252,7 @@ export default function AdminSettings() {
           )}
 
           {tab === 'Notifications' && (
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xs">
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
               <div className="flex items-center gap-3">
                 <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal/10 text-teal">
                   <Bell size={18} />
@@ -298,7 +298,7 @@ export default function AdminSettings() {
           )}
 
           {tab === 'Security' && (
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xs">
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
               <div className="flex items-center gap-3">
                 <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal/10 text-teal">
                   <ShieldCheck size={18} />
@@ -363,15 +363,17 @@ export default function AdminSettings() {
             </section>
           )}
 
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={loading || saving}
-              className="inline-flex items-center gap-2 rounded-xl bg-coral px-5 py-3 text-xs font-bold text-white shadow-lg shadow-coral/20 transition hover:bg-orange-600 disabled:opacity-50"
-            >
-              <Save size={15} /> {saving ? 'Saving…' : 'Save changes'}
-            </button>
-          </div>
+          {tab !== 'Security' && (
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={loading || saving}
+                className="inline-flex items-center gap-2 rounded-xl bg-coral px-5 py-3 text-xs font-bold text-white shadow-lg shadow-coral/20 transition hover:bg-orange-600 disabled:opacity-50"
+              >
+                <Save size={15} /> {saving ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </form>

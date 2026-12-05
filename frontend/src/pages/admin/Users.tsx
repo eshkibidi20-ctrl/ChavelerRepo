@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Mail,
   Send,
@@ -14,6 +14,7 @@ import {
   removeAdminUser,
   updateAdminUserRole,
 } from '@/services/adminService';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import type { AdminUser } from '@/admin/types';
 import AdminStatusBadge from '@/components/ui/AdminStatusBadge';
 
@@ -22,6 +23,10 @@ export default function AdminUsers() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const inviteDialogRef = useRef<HTMLDivElement>(null);
+
+  useDialogA11y(inviteOpen, () => setInviteOpen(false), inviteDialogRef);
 
   useEffect(() => {
     let active = true;
@@ -39,15 +44,6 @@ export default function AdminUsers() {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!inviteOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setInviteOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inviteOpen]);
 
   const activeCount = items.filter((u) => u.status === 'Active').length;
   const invitedCount = items.filter((u) => u.status === 'Invited').length;
@@ -84,6 +80,7 @@ export default function AdminUsers() {
       setError(null);
       await removeAdminUser(id);
       setItems((prev) => prev.filter((user) => user.id !== id));
+      setConfirmRemoveId(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not remove this user.');
     }
@@ -113,21 +110,21 @@ export default function AdminUsers() {
 
       {/* Live Metric Cards */}
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <UsersIcon size={19} className="text-teal" />
           <div className="mt-5 font-display text-2xl font-extrabold text-navy">{items.length}</div>
           <div className="mt-1 text-xs text-slate-400">
             Total members ({activeCount} active)
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <ShieldCheck size={19} className="text-coral" />
           <div className="mt-5 font-display text-2xl font-extrabold text-navy">
             {new Set(items.map((item) => item.role)).size}
           </div>
           <div className="mt-1 text-xs text-slate-400">Access roles (Admin, Staff, Viewer)</div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <Mail size={19} className="text-blue-600" />
           <div className="mt-5 font-display text-2xl font-extrabold text-navy">{invitedCount}</div>
           <div className="mt-1 text-xs text-slate-400">Pending invitations</div>
@@ -135,7 +132,7 @@ export default function AdminUsers() {
       </div>
 
       {/* Team Table */}
-      <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
+      <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
         {error && (
           <p role="alert" className="border-b border-red-200 bg-red-50 p-4 text-sm text-red-800">
             {error}
@@ -208,14 +205,34 @@ export default function AdminUsers() {
                           Invitation pending
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => removeUser(user.id)}
-                        aria-label={`Remove ${user.name}`}
-                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-coral/10 hover:text-coral"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      {confirmRemoveId === user.id ? (
+                        <div className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1">
+                          <span className="text-[11px] font-bold text-rose-700">Remove?</span>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveId(null)}
+                            className="rounded px-1.5 py-0.5 text-[11px] font-bold text-slate-600 hover:bg-white"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void removeUser(user.id)}
+                            className="rounded bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-rose-700"
+                          >
+                            Confirm
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveId(user.id)}
+                          aria-label={`Remove ${user.name}`}
+                          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-coral/10 hover:text-coral"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -229,9 +246,10 @@ export default function AdminUsers() {
       {inviteOpen && (
         <div
           onClick={() => setInviteOpen(false)}
-          className="overlay-reveal fixed inset-0 z-50 flex items-end justify-center bg-navy/45 p-0 backdrop-blur-xs sm:items-center sm:p-5"
+          className="overlay-reveal fixed inset-0 z-50 flex items-end justify-center bg-navy/45 p-0 backdrop-blur-sm sm:items-center sm:p-5"
         >
           <div
+            ref={inviteDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="invite-modal-title"

@@ -61,10 +61,10 @@ export default function AdminDashboard() {
             <div className="h-20 w-72 animate-pulse rounded-2xl bg-slate-200/70" />
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {[1, 2, 3, 4].map((n) => (
-                <div key={n} className="h-36 animate-pulse rounded-2xl bg-white p-5 shadow-2xs" />
+                <div key={n} className="h-36 animate-pulse rounded-2xl bg-white p-5 shadow-sm" />
               ))}
             </div>
-            <div className="h-80 animate-pulse rounded-2xl bg-white shadow-2xs" />
+            <div className="h-80 animate-pulse rounded-2xl bg-white shadow-sm" />
           </>
         )}
       </div>
@@ -154,7 +154,7 @@ export default function AdminDashboard() {
           <div
             role="group"
             aria-label="Select reporting period"
-            className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-2xs"
+            className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm"
           >
             {PERIODS.map((period) => (
               <button
@@ -193,7 +193,7 @@ export default function AdminDashboard() {
           <Link
             to={to}
             key={label}
-            className="group rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs transition hover:-translate-y-0.5 hover:border-teal/40 hover:shadow-md"
+            className="group rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-teal/40 hover:shadow-md"
           >
             <div className="flex items-start justify-between">
               <span className={`grid h-10 w-10 place-items-center rounded-xl ${tone}`}>
@@ -217,7 +217,7 @@ export default function AdminDashboard() {
         ))}
       </div>
 
-      <section className="mt-6 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+      <section className="mt-6 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-display text-lg font-bold text-navy">Upcoming departures</h2>
@@ -240,7 +240,7 @@ export default function AdminDashboard() {
 
       {/* Main Table & Popular Packages */}
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.35fr_.65fr]">
-        <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
+        <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-5">
             <div>
               <h2 className="font-display text-lg font-bold text-navy">Recent bookings</h2>
@@ -293,7 +293,7 @@ export default function AdminDashboard() {
           </div>
         </section>
 
-        <section className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+        <section className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
           <div>
             <div className="flex items-center justify-between">
               <div>

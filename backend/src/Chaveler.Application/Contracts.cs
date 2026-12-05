@@ -14,6 +14,7 @@ public interface IApplicationDbContext
     DbSet<AdminUser> AdminUsers { get; }
     DbSet<WorkspaceSettings> WorkspaceSettings { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
+    Task<T> ExecuteSerializableAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken);
 }
 
 public interface IUploadedImageCleanup

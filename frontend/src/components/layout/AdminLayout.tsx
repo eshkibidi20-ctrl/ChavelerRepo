@@ -12,7 +12,6 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
-  Plane,
   Search,
   Settings,
   Ticket,
@@ -20,15 +19,17 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
+import { getAdminDashboard } from '@/services/adminService';
 
 const navigation = [
   { label: 'Overview', to: '/admin', icon: LayoutDashboard },
-  { label: 'Bookings', to: '/admin/bookings', icon: CalendarCheck2, badge: '5' },
+  { label: 'Bookings', to: '/admin/bookings', icon: CalendarCheck2, badgeKey: 'bookings' as const },
   { label: 'Packages', to: '/admin/packages', icon: Package },
-  { label: 'Visa inquiries', to: '/admin/visa-inquiries', icon: FileCheck2, badge: '9' },
+  { label: 'Visa inquiries', to: '/admin/visa-inquiries', icon: FileCheck2, badgeKey: 'visa' as const },
   { label: 'Users & access', to: '/admin/users', icon: Users },
   { label: 'Settings', to: '/admin/settings', icon: Settings },
-] as const;
+];
 
 function getInitials(name: string): string {
   return name
@@ -46,16 +47,44 @@ export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
+  const [activeCommandIdx, setActiveCommandIdx] = useState(0);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [counts, setCounts] = useState({ bookings: 0, visa: 0, departures: 0 });
 
   const location = useLocation();
   const navigate = useNavigate();
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+  const commandDialogRef = useRef<HTMLDivElement>(null);
 
-  // Close mobile sidebar & profile menu on route change
+  useDialogA11y(commandOpen, () => setCommandOpen(false), commandDialogRef);
+
+  // Close mobile sidebar & popovers on route change
   useEffect(() => {
     setSidebarOpen(false);
     setProfileMenuOpen(false);
+    setNotificationsOpen(false);
+  }, [location.pathname]);
+
+  // Fetch live action counts for sidebar badges and notification popover
+  useEffect(() => {
+    let active = true;
+    void getAdminDashboard('30d')
+      .then((dashboard) => {
+        if (!active) return;
+        setCounts({
+          bookings: dashboard.paymentsAwaitingVerification,
+          visa: dashboard.pendingVisaCases,
+          departures: dashboard.upcomingDepartures?.length ?? 0,
+        });
+      })
+      .catch(() => {
+        // Keep current counts if background poll fails
+      });
+    return () => {
+      active = false;
+    };
   }, [location.pathname]);
 
   // Global Cmd+K / Ctrl+K shortcut and outside click handling
@@ -63,16 +92,21 @@ export default function AdminLayout() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setCommandQuery('');
+        setActiveCommandIdx(0);
         setCommandOpen((prev) => !prev);
       } else if (e.key === 'Escape') {
-        setCommandOpen(false);
         setSidebarOpen(false);
         setProfileMenuOpen(false);
+        setNotificationsOpen(false);
       }
     };
     const onPointerDown = (e: MouseEvent) => {
       if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
         setProfileMenuOpen(false);
+      }
+      if (notificationsRef.current && !notificationsRef.current.contains(e.target as Node)) {
+        setNotificationsOpen(false);
       }
     };
 
@@ -83,6 +117,17 @@ export default function AdminLayout() {
       document.removeEventListener('mousedown', onPointerDown);
     };
   }, []);
+
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform);
+  const shortcutLabel = isMac ? '⌘K' : 'Ctrl+K';
+
+  const getBadgeValue = (badgeKey?: 'bookings' | 'visa'): string | null => {
+    if (!badgeKey) return null;
+    const count = counts[badgeKey];
+    return count > 0 ? String(count) : null;
+  };
+
+  const totalAlerts = counts.bookings + counts.visa;
 
   const currentPage =
     navigation.find((item) =>
@@ -123,26 +168,25 @@ export default function AdminLayout() {
         >
           <Link
             to="/admin"
-            className={`flex items-center gap-3 ${collapsed ? 'lg:hidden' : ''}`}
+            className={`flex items-center gap-2.5 ${collapsed ? 'lg:hidden' : ''}`}
           >
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-navy text-white shadow-sm">
-              <Plane size={19} />
-            </span>
-            <span>
-              <strong className="block font-display text-sm font-extrabold tracking-tight">
-                CHAVELER<span className="text-coral">.</span>
-              </strong>
-              <small className="text-[9px] font-bold uppercase tracking-[.2em] text-slate-400">
-                Admin desk
-              </small>
+            <img
+              src="/chaveler-logo.png"
+              alt="Chaveler"
+              className="h-9 w-auto object-contain"
+            />
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[.16em] text-slate-500">
+              Admin
             </span>
           </Link>
 
           {collapsed && (
             <Link to="/admin" title="Chaveler Admin" className="hidden lg:grid">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-navy text-white shadow-sm">
-                <Plane size={19} />
-              </span>
+              <img
+                src="/chaveler-icon.png"
+                alt="Chaveler Admin"
+                className="h-10 w-10 rounded-xl border border-slate-200/80 object-contain shadow-sm"
+              />
             </Link>
           )}
 
@@ -165,6 +209,7 @@ export default function AdminLayout() {
           <nav aria-label="Admin workspace navigation" className="space-y-1">
             {navigation.map((item) => {
               const Icon = item.icon;
+              const badge = getBadgeValue(item.badgeKey);
               return (
                 <NavLink
                   onClick={() => setSidebarOpen(false)}
@@ -195,7 +240,7 @@ export default function AdminLayout() {
                         <span className={collapsed ? 'lg:hidden' : ''}>{item.label}</span>
                       </span>
 
-                      {'badge' in item && item.badge && (
+                      {badge && (
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                             collapsed ? 'lg:hidden' : ''
@@ -207,7 +252,7 @@ export default function AdminLayout() {
                                 : 'bg-slate-100 text-slate-600'
                           }`}
                         >
-                          {item.badge}
+                          {badge}
                         </span>
                       )}
                     </>
@@ -254,7 +299,7 @@ export default function AdminLayout() {
           type="button"
           aria-label="Close menu"
           onClick={() => setSidebarOpen(false)}
-          className="overlay-reveal fixed inset-0 z-40 bg-navy/35 backdrop-blur-xs lg:hidden"
+          className="overlay-reveal fixed inset-0 z-40 bg-navy/35 backdrop-blur-sm lg:hidden"
         />
       )}
 
@@ -281,6 +326,7 @@ export default function AdminLayout() {
               type="button"
               onClick={() => {
                 setCommandQuery('');
+                setActiveCommandIdx(0);
                 setCommandOpen(true);
               }}
               className="touch-target hidden items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2 text-xs text-slate-400 transition hover:border-slate-300 hover:bg-white hover:text-navy sm:flex"
@@ -288,7 +334,7 @@ export default function AdminLayout() {
               <Search size={15} />
               <span>Quick jump...</span>
               <kbd className="ml-8 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-[10px] font-bold text-slate-400">
-                ⌘K
+                {shortcutLabel}
               </kbd>
             </button>
           </div>
@@ -304,14 +350,61 @@ export default function AdminLayout() {
               <ArrowUpRight size={14} />
             </Link>
 
-            <button
-              type="button"
-              aria-label="Notifications"
-              className="touch-target relative rounded-xl p-2.5 text-slate-500 transition hover:bg-slate-100 hover:text-navy"
-            >
-              <Bell size={18} />
-              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-coral ring-2 ring-white" />
-            </button>
+            <div ref={notificationsRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen((prev) => !prev)}
+                aria-expanded={notificationsOpen}
+                aria-haspopup="true"
+                aria-label={`Notifications${totalAlerts > 0 ? `, ${totalAlerts} pending items` : ''}`}
+                className="touch-target relative rounded-xl p-2.5 text-slate-500 transition hover:bg-slate-100 hover:text-navy"
+              >
+                <Bell size={18} />
+                {totalAlerts > 0 && (
+                  <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-coral ring-2 ring-white" />
+                )}
+              </button>
+
+              {notificationsOpen && (
+                <div className="absolute right-0 mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-2 shadow-xl shadow-navy/10">
+                  <div className="border-b border-slate-100 px-3 py-2 text-xs font-extrabold text-navy">
+                    Action items
+                  </div>
+                  <div className="space-y-1 py-1.5 text-xs">
+                    <Link
+                      to="/admin/bookings"
+                      onClick={() => setNotificationsOpen(false)}
+                      className="flex items-center justify-between rounded-xl px-3 py-2 font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-navy"
+                    >
+                      <span>Payments to verify</span>
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                        {counts.bookings}
+                      </span>
+                    </Link>
+                    <Link
+                      to="/admin/visa-inquiries"
+                      onClick={() => setNotificationsOpen(false)}
+                      className="flex items-center justify-between rounded-xl px-3 py-2 font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-navy"
+                    >
+                      <span>Open visa inquiries</span>
+                      <span className="rounded-full bg-coral/10 px-2 py-0.5 text-[10px] font-extrabold text-coral">
+                        {counts.visa}
+                      </span>
+                    </Link>
+                    <Link
+                      to="/admin"
+                      onClick={() => setNotificationsOpen(false)}
+                      className="flex items-center justify-between rounded-xl px-3 py-2 font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-navy"
+                    >
+                      <span>Upcoming departures (7d)</span>
+                      <span className="rounded-full bg-teal/10 px-2 py-0.5 text-[10px] font-extrabold text-teal">
+                        {counts.departures}
+                      </span>
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className="hidden h-7 w-px bg-slate-200 sm:block" />
 
@@ -405,13 +498,14 @@ export default function AdminLayout() {
         </main>
       </div>
 
-      {/* Quick-Jump Command Palette (Cmd+K) */}
+      {/* Quick-Jump Command Palette (Cmd+K / Ctrl+K) */}
       {commandOpen && (
         <div
           onClick={() => setCommandOpen(false)}
-          className="overlay-reveal fixed inset-0 z-50 flex items-start justify-center bg-navy/45 p-4 pt-24 backdrop-blur-xs"
+          className="overlay-reveal fixed inset-0 z-50 flex items-start justify-center bg-navy/45 p-4 pt-24 backdrop-blur-sm"
         >
           <div
+            ref={commandDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="Quick navigation"
@@ -423,7 +517,27 @@ export default function AdminLayout() {
               <input
                 autoFocus
                 value={commandQuery}
-                onChange={(e) => setCommandQuery(e.target.value)}
+                onChange={(e) => {
+                  setCommandQuery(e.target.value);
+                  setActiveCommandIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (filteredCommands.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setActiveCommandIdx((idx) => (idx + 1) % filteredCommands.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setActiveCommandIdx((idx) => (idx - 1 + filteredCommands.length) % filteredCommands.length);
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const selected = filteredCommands[activeCommandIdx] ?? filteredCommands[0];
+                    if (selected) {
+                      navigate(selected.to);
+                      setCommandOpen(false);
+                    }
+                  }
+                }}
                 placeholder="Jump to admin page..."
                 className="w-full bg-transparent text-sm text-navy outline-none placeholder:text-slate-400"
               />
@@ -437,30 +551,41 @@ export default function AdminLayout() {
             </div>
 
             <div className="scroll-boundary max-h-72 overflow-y-auto p-2">
-              {filteredCommands.map((item) => {
+              {filteredCommands.map((item, idx) => {
                 const Icon = item.icon;
+                const badge = getBadgeValue(item.badgeKey);
+                const highlighted = idx === activeCommandIdx;
                 return (
                   <button
                     key={item.to}
                     type="button"
+                    onMouseEnter={() => setActiveCommandIdx(idx)}
                     onClick={() => {
                       navigate(item.to);
                       setCommandOpen(false);
                     }}
-                    className="touch-target flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-navy transition hover:bg-slate-100"
+                    className={`touch-target flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-navy transition ${
+                      highlighted ? 'bg-slate-100' : 'hover:bg-slate-100'
+                    }`}
                   >
                     <span className="flex items-center gap-3">
                       <Icon size={16} className="text-teal" />
                       {item.label}
                     </span>
-                    {'badge' in item && item.badge && (
+                    {badge && (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-600">
-                        {item.badge}
+                        {badge}
                       </span>
                     )}
                   </button>
                 );
               })}
+
+              {filteredCommands.length === 0 && (
+                <p className="px-3 py-4 text-center text-xs text-slate-400">
+                  No matching pages.
+                </p>
+              )}
 
               <button
                 type="button"

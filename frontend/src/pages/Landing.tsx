@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import PackageCard from '@/components/ui/PackageCard';
 import SectionTitle from '@/components/ui/SectionTitle';
 import VisaModal from '@/components/ui/VisaModal';
+import { useSavedPackages } from '@/hooks/useSavedPackages';
 import { getTourPackages } from '@/services/travelService';
 import { getVisaCountries } from '@/services/visaService';
 import type { TourPackageDto, VisaCountryDto } from '@/types/travel';
@@ -174,6 +175,7 @@ export default function Landing() {
   const [visaCountries, setVisaCountries] = useState<VisaCountryDto[]>([]);
   const [packageError, setPackageError] = useState<string | null>(null);
   const [visaError, setVisaError] = useState<string | null>(null);
+  const { savedIds, toggleSave } = useSavedPackages();
 
   useEffect(() => {
     void getTourPackages()
@@ -214,20 +216,26 @@ export default function Landing() {
   return (
     <>
       <Hero onOpenVisa={() => setVisaOpen(true)} />
-      <main>
+      <div>
         {/* Extra top padding clears the floating hero search bar cleanly on both mobile & desktop */}
         <section className="mx-auto max-w-7xl px-5 pb-20 pt-36 sm:pt-28 lg:px-8">
           <SectionTitle
             eyebrow="Made for the moment"
             title="Find your kind of escape"
             action="View all packages"
+            to="/packages"
           />
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {packages.slice(0, 4).map((item) => (
-              <PackageCard item={item} key={item.id} />
+              <PackageCard
+                item={item}
+                key={item.id}
+                isSaved={savedIds.includes(item.id)}
+                onToggleSave={toggleSave}
+              />
             ))}
           </div>
-          {packageError && <p role="alert" className="mt-4 text-sm text-red-700">{packageError}</p>}
+          {packageError && <p role="alert" className="mt-4 text-sm font-medium text-red-700">{packageError}</p>}
         </section>
 
         <section className="bg-slate-50">
@@ -236,12 +244,19 @@ export default function Landing() {
               eyebrow="Go a little further"
               title="International, made easy"
               action="Explore international"
+              to="/packages?category=International"
             />
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {packages
                 .filter((item) => item.category === 'International')
                 .map((item) => (
-                  <PackageCard item={item} key={item.id} compact />
+                  <PackageCard
+                    item={item}
+                    key={item.id}
+                    compact
+                    isSaved={savedIds.includes(item.id)}
+                    onToggleSave={toggleSave}
+                  />
                 ))}
             </div>
           </div>
@@ -252,12 +267,19 @@ export default function Landing() {
             eyebrow="One day, well spent"
             title="Small trips. Big memories."
             action="See day tours"
+            to="/packages?category=Activities"
           />
           <div className="grid gap-5 md:grid-cols-3">
             {packages
               .filter((item) => item.category === 'Activities')
               .map((item) => (
-                <PackageCard item={item} key={item.id} compact />
+                <PackageCard
+                  item={item}
+                  key={item.id}
+                  compact
+                  isSaved={savedIds.includes(item.id)}
+                  onToggleSave={toggleSave}
+                />
               ))}
           </div>
         </section>
@@ -341,10 +363,10 @@ export default function Landing() {
               </button>
             ))}
           </div>
-          {visaError && <p role="alert" className="mt-4 text-sm text-red-200">{visaError}</p>}
+          {visaError && <p role="alert" className="mt-4 text-sm font-medium text-red-700">{visaError}</p>}
         </section>
 
-      </main>
+      </div>
       {visaOpen && (
         <VisaModal
           countries={visaCountries}

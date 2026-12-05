@@ -29,7 +29,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 
@@ -52,15 +53,15 @@ button {
 }
 
 .page-reveal {
-  animation: page-reveal 260ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+  animation: page-reveal 220ms cubic-bezier(0.2, 0.75, 0.25, 1);
 }
 
 .overlay-reveal {
-  animation: overlay-reveal 180ms ease-out both;
+  animation: overlay-reveal 180ms ease-out;
 }
 
 [role='dialog'] {
-  animation: dialog-reveal 220ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+  animation: dialog-reveal 220ms cubic-bezier(0.2, 0.75, 0.25, 1);
   overscroll-behavior: contain;
 }
 
@@ -81,14 +82,12 @@ button {
 
 @keyframes page-reveal {
   from {
-    clip-path: inset(0 0 8% 0);
-    filter: blur(2px);
     opacity: 0.7;
+    transform: translateY(4px);
   }
   to {
-    clip-path: inset(0);
-    filter: blur(0);
     opacity: 1;
+    transform: none;
   }
 }
 
@@ -99,14 +98,12 @@ button {
 
 @keyframes dialog-reveal {
   from {
-    filter: blur(4px);
     opacity: 0;
     transform: translateY(10px) scale(0.99);
   }
   to {
-    filter: blur(0);
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 

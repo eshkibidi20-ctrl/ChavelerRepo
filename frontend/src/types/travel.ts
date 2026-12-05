@@ -62,6 +62,7 @@ export interface CreateBookingRequestDto {
   leadTraveler: { name: string; email: string; phone: string };
   paymentMethod: string;
   promoCode?: string;
+  specialRequests?: string;
   items: Array<{
     package: { id: string };
     travelDate: string;

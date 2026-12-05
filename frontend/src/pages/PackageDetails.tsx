@@ -11,9 +11,9 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useCart } from '@/context/CartContext';
-import MiniCart from '@/components/ui/MiniCart';
 import Stepper from '@/components/ui/Stepper';
 import { getPackageAvailability, getTourPackageBySlug } from '@/services/travelService';
+import { getLocalIsoDate } from '@/utils/format';
 import type { TourPackageDto } from '@/types/travel';
 
 const peso = (value: number) =>
@@ -33,18 +33,16 @@ export default function PackageDetails() {
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const bookingCardRef = useRef<HTMLElement>(null);
 
-  // Tomorrow in YYYY-MM-DD so users cannot pick past dates
-  const minDate = new Date(Date.now() + (item?.cutoffDaysBeforeTravel ?? 1) * 86400000)
-    .toISOString().split('T')[0];
+  // Earliest bookable date in local timezone
+  const minDate = getLocalIsoDate(item?.cutoffDaysBeforeTravel ?? 1);
 
   const [date, setDate] = useState(minDate);
   const [adults, setAdults] = useState(2);
   const [children, setChildren] = useState(0);
   const [openDays, setOpenDays] = useState<number[]>([0]);
-  const [cartOpen, setCartOpen] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
 
-  const { addItem } = useCart();
+  const { addItem, openCart } = useCart();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -141,7 +139,7 @@ export default function PackageDetails() {
   const handleAddToCart = () => {
     addItem(item, date, adults, children);
     setJustAdded(true);
-    setCartOpen(true);
+    openCart();
     setTimeout(() => setJustAdded(false), 2000);
   };
 
@@ -244,7 +242,7 @@ export default function PackageDetails() {
               )}
             </div>
 
-            <div className="mt-4 divide-y divide-slate-200/80 rounded-2xl border border-slate-200 bg-white shadow-2xs">
+            <div className="mt-4 divide-y divide-slate-200/80 rounded-2xl border border-slate-200 bg-white shadow-sm">
               {(item.dayByDayItinerary?.length
                 ? item.dayByDayItinerary.map((day) => ({
                     day: day.dayNumber,
@@ -344,12 +342,22 @@ export default function PackageDetails() {
               )}
             </label>
 
-            <Stepper label="Adults (12+ yrs)" value={adults} min={Math.max(1, item.minPax - children)}
-              max={Math.max(1, remainingSlots ?? item.maxSlotsPerDate)} onChange={setAdults} />
+            <Stepper
+              label="Adults (12+ yrs)"
+              value={adults}
+              min={1}
+              max={Math.max(1, (remainingSlots ?? item.maxSlotsPerDate) - children)}
+              onChange={setAdults}
+            />
 
             <div>
-              <Stepper label="Children (3–11 yrs)" value={children} min={Math.max(0, item.minPax - adults)}
-                max={Math.max(0, (remainingSlots ?? item.maxSlotsPerDate) - adults)} onChange={setChildren} />
+              <Stepper
+                label="Children (3–11 yrs)"
+                value={children}
+                min={0}
+                max={Math.max(0, (remainingSlots ?? item.maxSlotsPerDate) - adults)}
+                onChange={setChildren}
+              />
               <p className="mt-1 text-[11px] text-slate-400">
                 Child rate is 50% off ({peso(childRate)} / child)
               </p>
@@ -399,7 +407,7 @@ export default function PackageDetails() {
               navigate('/checkout');
             }}
             disabled={!canBook}
-            className="touch-target mt-2.5 w-full rounded-xl border border-slate-200 bg-white py-3 text-sm font-bold text-navy transition hover:border-navy hover:bg-slate-50"
+            className="touch-target mt-2.5 w-full rounded-xl border border-slate-200 bg-white py-3 text-sm font-bold text-navy transition hover:border-navy hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Book now
           </button>
@@ -433,8 +441,6 @@ export default function PackageDetails() {
           Select date & book
         </button>
       </div>
-
-      {cartOpen && <MiniCart onClose={() => setCartOpen(false)} />}
     </div>
   );
 }

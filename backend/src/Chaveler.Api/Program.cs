@@ -1,14 +1,18 @@
 using Chaveler.Api;
 using Chaveler.Api.Auth;
+using Chaveler.Api.Payments;
 using Chaveler.Api.Services;
 using Chaveler.Application;
 using Chaveler.Domain;
 using Chaveler.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -61,8 +65,29 @@ builder.Services.Configure<FormOptions>(options =>
     options.MultipartBodyLengthLimit = 10 * 1024 * 1024 + 128 * 1024);
 builder.Services.AddScoped<IConfirmationEmailSender, SmtpConfirmationEmailSender>();
 builder.Services.AddHttpContextAccessor();
+var storagePaths = new StoragePaths(builder.Environment, builder.Configuration);
+builder.Services.AddSingleton(storagePaths);
+if (storagePaths.DataProtectionKeysDirectory is not null)
+{
+    builder.Services.AddDataProtection()
+        .PersistKeysToFileSystem(new DirectoryInfo(storagePaths.DataProtectionKeysDirectory));
+}
 builder.Services.AddSingleton<IUploadedImageCleanup, LocalUploadedImageCleanup>();
 builder.Services.AddScoped<JwtTokenIssuer>();
+builder.Services.Configure<HitPayOptions>(builder.Configuration.GetSection(HitPayOptions.SectionName));
+builder.Services.AddHttpClient<HitPayClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
+        | ForwardedHeaders.XForwardedProto
+        | ForwardedHeaders.XForwardedHost;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -115,8 +140,40 @@ builder.Services.AddRateLimiter(options =>
 });
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
+var corsOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+foreach (var origin in builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+{
+    var trimmed = origin.Trim().TrimEnd('/');
+    if (!string.IsNullOrEmpty(trimmed)) corsOrigins.Add(trimmed);
+}
+var corsString = builder.Configuration["Cors:AllowedOrigins"];
+if (!string.IsNullOrWhiteSpace(corsString))
+{
+    foreach (var origin in corsString.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        corsOrigins.Add(origin.TrimEnd('/'));
+}
+var frontendBaseUrl = builder.Configuration["Frontend:BaseUrl"]?.Trim().TrimEnd('/');
+if (!string.IsNullOrEmpty(frontendBaseUrl))
+    corsOrigins.Add(frontendBaseUrl);
+if (builder.Environment.IsDevelopment())
+    corsOrigins.Add("http://localhost:5173");
+var allowVercelPreviews = builder.Configuration.GetValue<bool>("Cors:AllowVercelPreviews");
+
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
-    policy.WithOrigins("http://localhost:5173").AllowAnyHeader().AllowAnyMethod()));
+{
+    policy.SetIsOriginAllowed(origin =>
+    {
+        if (string.IsNullOrWhiteSpace(origin)) return false;
+        var normalized = origin.TrimEnd('/');
+        if (corsOrigins.Contains(normalized)) return true;
+        if (allowVercelPreviews &&
+            Uri.TryCreate(normalized, UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttps &&
+            uri.Host.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }).AllowAnyHeader().AllowAnyMethod();
+}));
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
@@ -150,16 +207,10 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
-var webRootPath = app.Environment.WebRootPath;
-if (string.IsNullOrWhiteSpace(webRootPath))
-{
-    webRootPath = Path.Combine(app.Environment.ContentRootPath, "wwwroot");
-    app.Environment.WebRootPath = webRootPath;
-}
-Directory.CreateDirectory(Path.Combine(webRootPath, "uploads", "packages"));
-Directory.CreateDirectory(Path.Combine(webRootPath, "uploads", "destinations"));
+app.Environment.WebRootPath = storagePaths.WebRootPath;
 
 app.UseExceptionHandler();
+app.UseForwardedHeaders();
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -175,24 +226,34 @@ if (!app.Environment.IsDevelopment())
 }
 app.UseStaticFiles(new StaticFileOptions
 {
-    FileProvider = new PhysicalFileProvider(webRootPath)
+    FileProvider = new PhysicalFileProvider(storagePaths.WebRootPath)
 });
 app.UseRouting();
 app.UseCors("Frontend");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+var migrateOnStartup = app.Environment.IsDevelopment()
+    || builder.Configuration.GetValue<bool>("Database:MigrateOnStartup");
+var seedOnStartup = app.Environment.IsDevelopment()
+    || builder.Configuration.GetValue<bool>("Database:SeedOnStartup");
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+}
+if (migrateOnStartup || seedOnStartup)
+{
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    await db.Database.MigrateAsync();
-    await DatabaseSeeder.SeedAsync(db);
+    if (migrateOnStartup)
+        await db.Database.MigrateAsync();
+    if (seedOnStartup)
+        await DatabaseSeeder.SeedAsync(db);
 }
 await IdentitySeeder.SeedAsync(app.Services, builder.Configuration);
 
+app.MapHealthChecks("/health").AllowAnonymous().DisableRateLimiting();
 app.MapControllers();
 app.Run();
 
@@ -208,3 +269,22 @@ static RateLimitPartition<string> CreateIpLimiter(HttpContext context, int permi
         });
 
 public partial class Program { }
+
+internal sealed class DatabaseHealthCheck(ApplicationDbContext db) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await db.Database.CanConnectAsync(cancellationToken)
+                ? HealthCheckResult.Healthy()
+                : HealthCheckResult.Unhealthy("Cannot connect to PostgreSQL.");
+        }
+        catch (Exception ex)
+        {
+            return HealthCheckResult.Unhealthy("Database health check failed.", ex);
+        }
+    }
+}

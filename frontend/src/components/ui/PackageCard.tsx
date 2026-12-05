@@ -75,7 +75,7 @@
 
           {/* Bottom-left Highlight Tag */}
           {item.tag && (
-            <div className="absolute bottom-3 left-3 rounded-full border border-white/25 bg-white/95 px-2.5 py-1 text-[10px] font-bold text-navy shadow-xs backdrop-blur-sm">
+            <div className="absolute bottom-3 left-3 rounded-full border border-white/25 bg-white/95 px-2.5 py-1 text-[10px] font-bold text-navy shadow-sm backdrop-blur-sm">
               {item.tag}
             </div>
           )}

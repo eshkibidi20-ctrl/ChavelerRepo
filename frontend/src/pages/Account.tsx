@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   CalendarDays,
@@ -12,9 +12,15 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { getMyBookings, requestBookingCancellation, uploadPaymentProof } from '@/services/bookingService';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  createHitPayCheckout,
+  getMyBookings,
+  requestBookingCancellation,
+  uploadPaymentProof,
+} from '@/services/bookingService';
 import { useAuth } from '@/context/AuthContext';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import type { BookingDto } from '@/types/travel';
 import VoucherView from '@/components/ui/VoucherView';
 
@@ -39,6 +45,7 @@ const STATUS_FILTERS = [
   'Needs Review',
   'Cancellation Requested',
   'Date Change Requested',
+  'Cancelled',
   'Completed',
 ] as const;
 
@@ -55,8 +62,22 @@ export default function Account() {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [proofError, setProofError] = useState<string | null>(null);
   const [proofSubmitting, setProofSubmitting] = useState(false);
+  const [cancellationSubmitting, setCancellationSubmitting] = useState(false);
+  const [cancellationConfirmOpen, setCancellationConfirmOpen] = useState(false);
   const [cancellationError, setCancellationError] = useState<string | null>(null);
+  const [hitPayLoading, setHitPayLoading] = useState(false);
+  const [hitPayError, setHitPayError] = useState<string | null>(null);
   const [voucherBooking, setVoucherBooking] = useState<BookingDto | null>(null);
+  const bookingDialogRef = useRef<HTMLDivElement>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const returnStatus = searchParams.get('status')?.toLowerCase() ?? null;
+  const returnRef = searchParams.get('reference');
+
+  useDialogA11y(
+    Boolean(selectedBooking) && !voucherBooking,
+    () => setSelectedBooking(null),
+    bookingDialogRef,
+  );
 
   const profile: TravelerProfile = {
     name: user?.name ?? '',
@@ -78,26 +99,50 @@ export default function Account() {
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    let retryTimer: number | undefined;
+    if (returnStatus === 'completed') {
+      retryTimer = window.setTimeout(() => {
+        void getMyBookings().then((data) => {
+          if (active) setBookings(data);
+        }).catch(() => {});
+      }, 2500);
+    }
+
     return () => {
       active = false;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, []);
+  }, [returnStatus]);
 
   useEffect(() => {
-    if (!selectedBooking) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    setCancellationConfirmOpen(false);
+    setCancellationError(null);
+    setProofError(null);
+    setHitPayError(null);
+  }, [selectedBooking?.id]);
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedBooking(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
+  const handlePayWithHitPay = async (referenceCode: string) => {
+    if (hitPayLoading) return;
+    try {
+      setHitPayLoading(true);
+      setHitPayError(null);
+      const { checkoutUrl } = await createHitPayCheckout(referenceCode);
+      window.location.assign(checkoutUrl);
+    } catch (error) {
+      setHitPayError(
+        error instanceof Error ? error.message : 'Could not start online checkout right now.',
+      );
+      setHitPayLoading(false);
+    }
+  };
 
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [selectedBooking]);
+  const dismissReturnBanner = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('reference');
+    next.delete('status');
+    setSearchParams(next, { replace: true });
+  };
 
   const filteredBookings = useMemo(() => {
     if (statusFilter === 'All') return bookings;
@@ -172,22 +217,30 @@ export default function Account() {
 
   const handleCancellation = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!selectedBooking) return;
+    if (!selectedBooking || cancellationSubmitting) return;
     const form = new FormData(e.currentTarget);
     const reason = String(form.get('reason') ?? '').trim();
     const requestType = String(form.get('requestType') ?? 'Cancellation') as
       | 'Cancellation'
       | 'Date Change';
+    if (!cancellationConfirmOpen) {
+      setCancellationConfirmOpen(true);
+      return;
+    }
     try {
+      setCancellationSubmitting(true);
       setCancellationError(null);
       const updated = await requestBookingCancellation(
         selectedBooking.referenceCode,
         reason,
         requestType,
       );
+      setCancellationConfirmOpen(false);
       syncBooking(updated);
     } catch (error) {
       setCancellationError(error instanceof Error ? error.message : 'Could not submit your request.');
+    } finally {
+      setCancellationSubmitting(false);
     }
   };
 
@@ -195,6 +248,10 @@ export default function Account() {
 
   const getStatusBadgeStyle = (status: BookingDto['status']) => {
     if (status === 'Confirmed') return 'bg-teal/10 text-teal border-teal/20';
+    if (status === 'Payment Submitted') return 'bg-sky-50 text-sky-700 border-sky-200/80';
+    if (status === 'Cancelled' || status === 'Needs Review') {
+      return 'bg-rose-50 text-rose-700 border-rose-200/80';
+    }
     if (status === 'Completed') return 'bg-slate-100 text-slate-600 border-slate-200';
     return 'bg-amber-50 text-amber-700 border-amber-200/80';
   };
@@ -219,17 +276,49 @@ export default function Account() {
         <button
           type="button"
           onClick={() => setEditingProfile((prev) => !prev)}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-navy shadow-2xs transition hover:border-teal hover:text-teal sm:w-auto sm:self-end"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-navy shadow-sm transition hover:border-teal hover:text-teal sm:w-auto sm:self-end"
         >
           <UserRound size={15} className="text-teal" />
           {editingProfile ? 'Close profile editor' : 'Edit traveler profile'}
         </button>
       </div>
 
+      {returnStatus && (
+        <div
+          role="status"
+          className={`mt-6 flex items-start justify-between gap-3 rounded-2xl border p-4 text-xs leading-relaxed ${
+            returnStatus === 'completed'
+              ? 'border-teal/30 bg-teal/5 text-teal-900'
+              : 'border-amber-200 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <div>
+            <strong className="block font-bold">
+              {returnStatus === 'completed'
+                ? 'Payment submitted via HitPay'
+                : 'HitPay checkout was not completed'}
+            </strong>
+            <p className="mt-1">
+              {returnStatus === 'completed'
+                ? `Payment request ${returnRef ?? ''} finished. Your booking updates to Confirmed automatically once HitPay's webhook completes.`
+                : 'No charge was confirmed. You can open your booking below to retry online payment or upload a receipt.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={dismissReturnBanner}
+            aria-label="Dismiss payment notice"
+            className="rounded-lg p-1 text-slate-500 hover:bg-white/60 hover:text-navy"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
       {/* Main Responsive 2-Column Grid (min-w-0 prevents child overflow from blowing out mobile width) */}
       <div className="mt-8 grid grid-cols-1 gap-6 lg:mt-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)]">
         {/* Left Column: Bookings List */}
-        <section className="min-w-0 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:p-6">
+        <section className="min-w-0 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-6">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-lg font-bold text-navy">My bookings</h2>
             <span className="rounded-full bg-teal/10 px-2.5 py-0.5 text-[11px] font-extrabold text-teal">
@@ -252,7 +341,7 @@ export default function Account() {
                 onClick={() => setStatusFilter(tab)}
                 className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
                   statusFilter === tab
-                    ? 'bg-navy text-white shadow-2xs'
+                    ? 'bg-navy text-white shadow-sm'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-navy'
                 }`}
               >
@@ -280,18 +369,9 @@ export default function Account() {
           ) : filteredBookings.length > 0 ? (
             <div className="mt-4 space-y-3">
               {filteredBookings.map((booking) => (
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setSelectedBooking(booking)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setSelectedBooking(booking);
-                    }
-                  }}
+                <article
                   key={booking.id}
-                  className="group flex cursor-pointer flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 transition hover:border-teal/40 hover:shadow-md hover:shadow-navy/5 sm:flex-row sm:items-center sm:justify-between"
+                  className="group flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 transition hover:border-teal/40 hover:shadow-md hover:shadow-navy/5 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:items-center">
                     <img
@@ -301,9 +381,13 @@ export default function Account() {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="line-clamp-1 font-display text-sm font-bold text-navy group-hover:text-teal sm:text-base">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBooking(booking)}
+                          className="line-clamp-1 text-left font-display text-sm font-bold text-navy transition hover:text-teal sm:text-base"
+                        >
                           {booking.title}
-                        </h3>
+                        </button>
                         <span
                           className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${getStatusBadgeStyle(
                             booking.status,
@@ -346,11 +430,15 @@ export default function Account() {
                     <span className="font-display text-base font-extrabold text-navy">
                       {peso(booking.amount)}
                     </span>
-                    <span className="text-[11px] font-bold text-teal group-hover:underline">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBooking(booking)}
+                      className="text-[11px] font-bold text-teal hover:underline"
+                    >
                       View details →
-                    </span>
+                    </button>
                   </div>
-                </div>
+                </article>
               ))}
             </div>
           ) : (
@@ -412,7 +500,7 @@ export default function Account() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-bold text-navy">Traveler profile</h2>
               {!editingProfile && (
@@ -517,9 +605,10 @@ export default function Account() {
       {selectedBooking && (
         <div
           onClick={() => setSelectedBooking(null)}
-          className="overlay-reveal fixed inset-0 z-50 flex items-end justify-center bg-navy/50 p-0 backdrop-blur-xs sm:items-center sm:p-5"
+          className="overlay-reveal fixed inset-0 z-50 flex items-end justify-center bg-navy/50 p-0 backdrop-blur-sm sm:items-center sm:p-5"
         >
           <div
+            ref={bookingDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="booking-voucher-title"
@@ -568,7 +657,7 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={() => handleCopyRef(selectedBooking.referenceCode)}
-                  className="touch-target inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 font-mono font-extrabold text-navy shadow-2xs transition hover:text-teal"
+                  className="touch-target inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 font-mono font-extrabold text-navy shadow-sm transition hover:text-teal"
                 >
                   <span>{selectedBooking.referenceCode}</span>
                   {copiedRef === selectedBooking.referenceCode ? (
@@ -596,8 +685,34 @@ export default function Account() {
 
             {selectedBooking.status === 'Pending Payment' && (
               <div className="mt-4 space-y-4">
+                <div className="rounded-xl border border-teal/25 bg-teal/[0.04] p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-navy">Pay online via HitPay</span>
+                    <span className="font-display text-sm font-extrabold text-navy">
+                      {peso(selectedBooking.amountDueNow)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-slate-600">
+                    Complete payment securely via GCash, Maya, Card, or QRPh for instant confirmation.
+                  </p>
+                  {hitPayError && (
+                    <p role="alert" className="mt-2 rounded-lg bg-red-50 p-2 text-red-700">
+                      {hitPayError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={hitPayLoading}
+                    onClick={() => void handlePayWithHitPay(selectedBooking.referenceCode)}
+                    className="touch-target mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-3 text-xs font-bold text-white shadow-md shadow-coral/20 transition hover:bg-orange-600 disabled:opacity-60"
+                  >
+                    {hitPayLoading ? 'Opening HitPay checkout…' : 'Pay now with HitPay'}
+                    {!hitPayLoading && <ArrowRight size={14} />}
+                  </button>
+                </div>
+
                 <div className="rounded-xl border border-amber-200/80 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900">
-                  <strong className="font-bold">Payment instructions</strong>
+                  <strong className="font-bold">Or pay manually &amp; upload receipt</strong>
                   <p className="mt-1">
                     Pay via {selectedBooking.paymentMethod ?? 'your selected method'} using the
                     official Chaveler payment QR/details sent by your coordinator. Include
@@ -666,13 +781,32 @@ export default function Account() {
                 <p className="font-bold">
                   Booking confirmed · Balance {peso(selectedBooking.remainingBalance)}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setVoucherBooking(selectedBooking)}
-                  className="mt-3 w-full rounded-lg bg-teal px-4 py-2.5 font-bold text-white sm:w-auto"
-                >
-                  View / Print E-Voucher
-                </button>
+                {hitPayError && (
+                  <p role="alert" className="mt-2 rounded-lg bg-red-50 p-2 text-red-700">
+                    {hitPayError}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setVoucherBooking(selectedBooking)}
+                    className="w-full rounded-lg bg-teal px-4 py-2.5 font-bold text-white sm:w-auto"
+                  >
+                    View / Print E-Voucher
+                  </button>
+                  {selectedBooking.remainingBalance > 0 && (
+                    <button
+                      type="button"
+                      disabled={hitPayLoading}
+                      onClick={() => void handlePayWithHitPay(selectedBooking.referenceCode)}
+                      className="w-full rounded-lg bg-coral px-4 py-2.5 font-bold text-white transition hover:bg-orange-600 disabled:opacity-60 sm:w-auto"
+                    >
+                      {hitPayLoading
+                        ? 'Opening HitPay…'
+                        : `Pay balance (${peso(selectedBooking.remainingBalance)})`}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -713,9 +847,36 @@ export default function Account() {
                     {cancellationError}
                   </p>
                 )}
-                <button className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-bold text-navy hover:border-teal sm:w-auto">
-                  Send request to Chaveler
-                </button>
+                {cancellationConfirmOpen ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <span className="font-semibold">Submit this request to Chaveler?</span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={cancellationSubmitting}
+                        onClick={() => setCancellationConfirmOpen(false)}
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600"
+                      >
+                        Keep booking
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={cancellationSubmitting}
+                        className="rounded-lg bg-coral px-3 py-1.5 font-bold text-white disabled:opacity-50"
+                      >
+                        {cancellationSubmitting ? 'Sending…' : 'Confirm request'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={cancellationSubmitting}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-bold text-navy hover:border-teal sm:w-auto"
+                  >
+                    Send request to Chaveler
+                  </button>
+                )}
               </form>
             )}
 

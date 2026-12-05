@@ -28,6 +28,9 @@ interface CartContextValue {
   total: number;
   promoCode: string | null;
   promoLabel: string | null;
+  cartOpen: boolean;
+  openCart: () => void;
+  closeCart: () => void;
   applyPromo: (code: string) => { ok: boolean; message: string };
   clearPromo: () => void;
   addItem: (
@@ -89,6 +92,7 @@ const loadInitialCart = (): CartItemDto[] => {
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItemDto[]>(loadInitialCart);
   const [promoCode, setPromoCode] = useState<string | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -115,6 +119,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       total,
       promoCode: discount > 0 ? promoCode : null,
       promoLabel: discount > 0 && activeRule ? activeRule.label : null,
+      cartOpen,
+      openCart: () => setCartOpen(true),
+      closeCart: () => setCartOpen(false),
       applyPromo: (rawCode) => {
         const normalized = rawCode.trim().toUpperCase();
         if (!normalized) {
@@ -173,7 +180,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setPromoCode(null);
       },
     };
-  }, [items, promoCode]);
+  }, [items, promoCode, cartOpen]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
